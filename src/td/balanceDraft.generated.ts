@@ -7388,6 +7388,585 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
       "chance": 0.1
     },
     "unlockRewards": []
+  },
+  {
+    "sourceLevelId": "L17",
+    "levelNumber": 17,
+    "levelName": "3-1",
+    "contributor": "",
+    "difficulty": "EZ",
+    "rating": 9,
+    "mapId": 11,
+    "mapName": "双入口合流",
+    "startGold": 750,
+    "lives": 15,
+    "autoStartFirstWave": false,
+    "firstWaveDelaySec": 0.8,
+    "waves": [
+      {
+        "groups": [
+          {
+            "type": "circle",
+            "count": 14,
+            "interval": 0.65,
+            "level": 10
+          },
+          {
+            "type": "goldFence",
+            "count": 4,
+            "interval": 1.7,
+            "level": 3
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "triangle",
+            "count": 12,
+            "interval": 0.55,
+            "level": 18,
+            "startDelay": 0
+          },
+          {
+            "type": "armored",
+            "count": 8,
+            "interval": 0.9,
+            "level": 16,
+            "startDelay": 4
+          },
+          {
+            "type": "goldFence",
+            "count": 6,
+            "interval": 1.3,
+            "level": 6,
+            "startDelay": 8
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "square",
+            "count": 15,
+            "interval": 0.65,
+            "level": 29,
+            "startDelay": 0
+          },
+          {
+            "type": "goldFence",
+            "count": 8,
+            "interval": 0.95,
+            "level": 11,
+            "startDelay": 4
+          },
+          {
+            "type": "armorRepairer",
+            "count": 3,
+            "interval": 3,
+            "level": 22,
+            "startDelay": 11
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "square",
+            "count": 16,
+            "interval": 0.6,
+            "level": 50,
+            "startDelay": 0
+          },
+          {
+            "type": "goldFence",
+            "count": 10,
+            "interval": 0.9,
+            "level": 26,
+            "startDelay": 5
+          },
+          {
+            "type": "armorRepairer",
+            "count": 3,
+            "interval": 3.2,
+            "level": 35,
+            "startDelay": 10
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 114,
+            "startDelay": 17,
+            "isBoss": true,
+            "bossSpeed": 0.8
+          },
+          {
+            "type": "freezer",
+            "count": 3,
+            "interval": 0.4,
+            "level": 42
+          }
+        ]
+      }
+    ],
+    "specialEnemyConfig": {
+      "enabled": false,
+      "type": "charityAmbassador",
+      "chance": 0.1
+    },
+    "unlockRewards": [
+      "element:gold"
+    ]
+  },
+  {
+    "sourceLevelId": "L17",
+    "levelNumber": 17,
+    "levelName": "3-1",
+    "contributor": "",
+    "difficulty": "HD",
+    "rating": 14,
+    "mapId": 12,
+    "mapName": "双线并进",
+    "startGold": 1150,
+    "lives": 10,
+    "autoStartFirstWave": false,
+    "firstWaveDelaySec": 0.8,
+    "waves": [
+      {
+        "groups": [
+          {
+            "type": "circle",
+            "count": 20,
+            "interval": 0.55,
+            "level": 27,
+            "startDelay": 0
+          },
+          {
+            "type": "goldFence",
+            "count": 8,
+            "interval": 1.15,
+            "level": 10,
+            "startDelay": 6
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "triangle",
+            "count": 18,
+            "interval": 0.48,
+            "level": 39,
+            "startDelay": 0
+          },
+          {
+            "type": "armored",
+            "count": 12,
+            "interval": 0.85,
+            "level": 30,
+            "startDelay": 4
+          },
+          {
+            "type": "goldFence",
+            "count": 12,
+            "interval": 0.95,
+            "level": 17,
+            "startDelay": 8
+          },
+          {
+            "type": "armorRepairer",
+            "count": 3,
+            "interval": 3,
+            "level": 32,
+            "startDelay": 11
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "square",
+            "count": 18,
+            "interval": 0.6,
+            "level": 52,
+            "startDelay": 0
+          },
+          {
+            "type": "goldFence",
+            "count": 16,
+            "interval": 0.78,
+            "level": 45,
+            "startDelay": 3
+          },
+          {
+            "type": "taunter",
+            "count": 4,
+            "interval": 2.6,
+            "level": 42,
+            "startDelay": 7
+          },
+          {
+            "type": "armorRepairer",
+            "count": 5,
+            "interval": 2.4,
+            "level": 45,
+            "startDelay": 10
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "armored",
+            "count": 18,
+            "interval": 0.56,
+            "level": 64,
+            "startDelay": 0
+          },
+          {
+            "type": "goldFence",
+            "count": 19,
+            "interval": 0.7,
+            "level": 57,
+            "startDelay": 4
+          },
+          {
+            "type": "armorRepairer",
+            "count": 6,
+            "interval": 2.1,
+            "level": 56,
+            "startDelay": 9
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 62,
+            "startDelay": 18,
+            "isBoss": true,
+            "bossSpeed": 0.95
+          },
+          {
+            "type": "igniter",
+            "count": 10,
+            "interval": 0.4,
+            "level": 66,
+            "startDelay": 21
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "square",
+            "count": 20,
+            "interval": 0.52,
+            "level": 85,
+            "startDelay": 0
+          },
+          {
+            "type": "goldFence",
+            "count": 22,
+            "interval": 0.65,
+            "level": 40,
+            "startDelay": 4
+          },
+          {
+            "type": "taunter",
+            "count": 5,
+            "interval": 2.6,
+            "level": 65,
+            "startDelay": 8
+          },
+          {
+            "type": "armorRepairer",
+            "count": 7,
+            "interval": 2,
+            "level": 70,
+            "startDelay": 11
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 108,
+            "startDelay": 19,
+            "pathId": 0,
+            "isBoss": true,
+            "bossSpeed": 0.8
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 90,
+            "startDelay": 23,
+            "pathId": 1,
+            "isBoss": true,
+            "bossSpeed": 0.72
+          },
+          {
+            "type": "balloonSoldier",
+            "count": 10,
+            "interval": 0.4,
+            "level": 66,
+            "startDelay": 24
+          }
+        ]
+      }
+    ],
+    "specialEnemyConfig": {
+      "enabled": false,
+      "type": "charityAmbassador",
+      "chance": 0.1
+    },
+    "unlockRewards": []
+  },
+  {
+    "sourceLevelId": "L17",
+    "levelNumber": 17,
+    "levelName": "3-1",
+    "contributor": "",
+    "difficulty": "IN",
+    "rating": 16,
+    "mapId": 12,
+    "mapName": "双线并进",
+    "startGold": 140,
+    "lives": 10,
+    "autoStartFirstWave": true,
+    "firstWaveDelaySec": 0.8,
+    "waves": [
+      {
+        "groups": [
+          {
+            "type": "jackInTheBox",
+            "count": 10,
+            "interval": 0.4,
+            "level": 50,
+            "startDelay": 10
+          },
+          {
+            "type": "circle",
+            "count": 7,
+            "interval": 0.4,
+            "level": 13,
+            "startDelay": 15
+          },
+          {
+            "type": "healer",
+            "count": 4,
+            "interval": 0.4,
+            "level": 18,
+            "startDelay": 17
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "balloonSoldier",
+            "count": 13,
+            "interval": 0.4,
+            "level": 26,
+            "startDelay": 4
+          },
+          {
+            "type": "square",
+            "count": 15,
+            "interval": 0.4,
+            "level": 38,
+            "startDelay": 8
+          },
+          {
+            "type": "taunter",
+            "count": 30,
+            "interval": 0.4,
+            "level": 44,
+            "startDelay": 9
+          },
+          {
+            "type": "windShield",
+            "count": 17,
+            "interval": 0.4,
+            "level": 49,
+            "startDelay": 16
+          },
+          {
+            "type": "windEye",
+            "count": 1,
+            "interval": 0.4,
+            "level": 100,
+            "isBoss": true,
+            "bossSpeed": 1.1,
+            "startDelay": 19
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "goldFence",
+            "count": 36,
+            "interval": 0.4,
+            "level": 66,
+            "startDelay": 5
+          },
+          {
+            "type": "angryWriter",
+            "count": 22,
+            "interval": 0.4,
+            "level": 75,
+            "startDelay": 8
+          },
+          {
+            "type": "freezer",
+            "count": 10,
+            "interval": 0.4,
+            "level": 79,
+            "startDelay": 13
+          },
+          {
+            "type": "bunker",
+            "count": 1,
+            "interval": 0.4,
+            "level": 333,
+            "startDelay": 16,
+            "isBoss": true,
+            "bossSpeed": 0.3
+          },
+          {
+            "type": "healer",
+            "count": 44,
+            "interval": 0.4,
+            "level": 87,
+            "startDelay": 19
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "goldFence",
+            "count": 18,
+            "interval": 0.4,
+            "level": 99,
+            "startDelay": 6
+          },
+          {
+            "type": "jackInTheBox",
+            "count": 27,
+            "interval": 0.4,
+            "level": 170,
+            "startDelay": 9
+          },
+          {
+            "type": "freezer",
+            "count": 10,
+            "interval": 0.4,
+            "level": 108,
+            "startDelay": 13
+          },
+          {
+            "type": "iceShell",
+            "count": 29,
+            "interval": 0.4,
+            "level": 117
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "tank",
+            "count": 1,
+            "interval": 0.4,
+            "level": 160,
+            "isBoss": true,
+            "startDelay": 3
+          },
+          {
+            "type": "armorRepairer",
+            "count": 200,
+            "interval": 0.2,
+            "level": 126,
+            "startDelay": 6
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 377,
+            "isBoss": true,
+            "bossSpeed": 1,
+            "startDelay": 9
+          },
+          {
+            "type": "balloonSoldier",
+            "count": 33,
+            "interval": 0.6,
+            "level": 133,
+            "startDelay": 11
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "windEye",
+            "count": 10,
+            "interval": 0.4,
+            "level": 444,
+            "isBoss": true,
+            "bossSpeed": 1.1,
+            "startDelay": 3
+          },
+          {
+            "type": "igniter",
+            "count": 34,
+            "interval": 0.4,
+            "level": 148,
+            "startDelay": 7
+          },
+          {
+            "type": "purifier",
+            "count": 35,
+            "interval": 0.4,
+            "level": 166,
+            "startDelay": 13
+          },
+          {
+            "type": "jackInTheBox",
+            "count": 33,
+            "interval": 0.4,
+            "level": 173,
+            "startDelay": 16
+          },
+          {
+            "type": "circle",
+            "count": 99,
+            "interval": 0.4,
+            "level": 179,
+            "startDelay": 26
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 777,
+            "startDelay": 29,
+            "isBoss": true,
+            "bossSpeed": 0.2
+          }
+        ]
+      }
+    ],
+    "specialEnemyConfig": {
+      "enabled": false,
+      "type": "charityAmbassador",
+      "chance": 0.1
+    },
+    "unlockRewards": []
   }
 ];
 

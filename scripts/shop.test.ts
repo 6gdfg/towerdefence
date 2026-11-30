@@ -30,4 +30,5 @@ test('minimum and maximum quantities include 1/10 plant and 1/4 element shards',
   const maximum = createDailyShopProducts(limit => limit - 1);
   assert.deepEqual(minimum.map(product => product.amount), [1, 1, 1, 1]);
   assert.deepEqual(maximum.map(product => product.amount), [10, 10, 10, 4]);
+  assert.equal(maximum[0].itemId, 'bubbleTree');
 });

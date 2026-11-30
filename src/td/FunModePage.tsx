@@ -29,7 +29,7 @@ const modes: Array<{
   {
     id: 'random',
     title: '随机模式',
-    copy: '地图、阳光、植物、元素与波次都会随机生成。',
+    copy: '（尚未完善）地图、阳光、植物、元素与波次都会随机生成。',
     action: '立即开局',
     primary: true,
   },
@@ -43,7 +43,7 @@ export default function FunModePage({ onBack, onStartMode, onOpenLab }: FunModeP
           <div>
             <div className="eyebrow">Free Play</div>
             <h1>趣味模式</h1>
-            <p>测试、无尽和随机挑战都放在这里。</p>
+            <p>小游戏</p>
           </div>
           <button onClick={onBack} className="action-button">返回主界面</button>
         </div>
@@ -62,7 +62,7 @@ export default function FunModePage({ onBack, onStartMode, onOpenLab }: FunModeP
         >
           <div>
             <div className="section-title" style={{ marginBottom: 6 }}>平衡实验室</div>
-            <p className="muted">全植物、全元素、自定义波次和数值，用来临时调关。</p>
+            <p className="muted">全植物、全元素、自定义波次和数值，可在此提交关卡</p>
           </div>
           <button
             onClick={onOpenLab}

@@ -1,7 +1,8 @@
+import { PLANT_ITEM_IDS } from '../../shared/unlocks';
 import { MONSTER_BASE_STATS } from './levels';
 import { ElementType, PlantType } from './types';
 
-export const PLANT_TYPES: PlantType[] = ['sunflower', 'bottleGrass', 'doubleBottleGrass', 'flameBottleGrass', 'puffShroom', 'fourLeafClover', 'boomerangLeaf', 'pentagram', 'pumpkinHead', 'machineGun', 'sniper', 'rocket', 'sunlightFlower', 'holyFlower', 'hotPepper', 'frostBlastShroom', 'cycloneShroom', 'windSailGrass', 'windWallGrass', 'antiAirTree', 'magnetNeedle', 'siegeRamGrass', 'electricFlower', 'dandelion'];
+export const PLANT_TYPES: PlantType[] = [...PLANT_ITEM_IDS];
 export const ELEMENT_TYPES: ElementType[] = ['fire', 'wind', 'ice', 'electric', 'gold', 'light'];
 
 export const STAR_LABELS: Record<1 | 2 | 3, string> = { 1: 'EZ', 2: 'HD', 3: 'IN' };
@@ -28,4 +29,5 @@ export const MONSTER_LABELS: Record<keyof typeof MONSTER_BASE_STATS, string> = {
   armorRepairer: '修甲匠',
   tank: '坦克',
   jackInTheBox: '玩偶匣怪',
+  goldFence: '金栅栏怪',
 };

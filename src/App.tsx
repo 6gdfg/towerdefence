@@ -45,7 +45,6 @@ import { ENDLESS_CHAMPION_COINS, ENDLESS_CHAMPION_EXPERIENCE } from '../shared/r
 import { getChapterForLevelIndex, getChapterLevelLabel } from './td/chapters';
 import { getLevelDifficultyRatings, type DifficultyCode } from './td/levelRatings';
 import { getPlayableDifficulty } from './td/levelUnlockLogic';
-import StudyPage from './study/StudyPage';
 import TasksPage from './tasks/TasksPage';
 import GardenPage from './garden/GardenPage';
 import ShopPage from './shop/ShopPage';
@@ -512,7 +511,7 @@ function App() {
   }
 
   const deleteAccount = useCallback(async () => {
-    if (!window.confirm('注销后，关卡、植物、资产、宝箱、花园、学习和任务数据都会永久删除。确定继续吗？')) return;
+    if (!window.confirm('注销后，关卡、植物、资产、宝箱、花园和任务数据都会永久删除。确定继续吗？')) return;
     if (!window.confirm('最后确认：此操作无法撤销，确定永久注销账号吗？')) return;
 
     try {
@@ -1066,7 +1065,7 @@ function App() {
           return { ...base, unlockedItems: Array.from(merged) };
         });
       }
-      if (result && (result.rewardCoins > 0 || (result.diamondReward ?? 0) > 0 || (result.chestTypes?.length ?? 0) > 0 || result.chestType)) {
+      if (result.rewardCoins > 0 || (result.rewardExperience ?? 0) > 0 || (result.diamondReward ?? 0) > 0 || (result.chestTypes?.length ?? 0) > 0 || result.chestType) {
         const chestTypes = Array.isArray(result.chestTypes)
           ? result.chestTypes
           : result.chestType
@@ -1089,6 +1088,7 @@ function App() {
           : rewardMsg;
         setWinReward({
           coins: result.rewardCoins,
+          experience: result.rewardExperience,
           chestType: result.chestType ?? null,
           chestTypes,
           chestAwarded: Boolean(result.chestAwarded),
@@ -1283,10 +1283,6 @@ function App() {
                 } : undefined}
                 onNavigateShop={stage === 'hub' ? () => {
                   window.history.pushState({}, '', '/shop');
-                  window.dispatchEvent(new PopStateEvent('popstate'));
-                } : undefined}
-                onNavigateStudy={stage === 'hub' ? () => {
-                  window.history.pushState({}, '', '/study');
                   window.dispatchEvent(new PopStateEvent('popstate'));
                 } : undefined}
               />
@@ -1557,17 +1553,6 @@ function RootApp() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
-
-  if (pathname === '/study') {
-    return (
-      <StudyPage
-        onExit={() => {
-          window.history.pushState({}, '', '/');
-          setPathname('/');
-        }}
-      />
-    );
-  }
 
   if (pathname === '/tasks') {
     return (

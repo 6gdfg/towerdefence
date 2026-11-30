@@ -78,6 +78,8 @@ function plantTags(entry: PlantBookEntry) {
   if (config.lifetimeSec) tags.push(`${config.lifetimeSec}s 后消失`);
   if (config.activeAbilityCost) tags.push(`主动 ${config.activeAbilityCost} 阳光`);
   if (config.penetration) tags.push('直线穿透');
+  if (config.attacksAir) tags.push('可对空', '绝对优先空中', '元素控制对空生效');
+  tags.push(`穿甲临界值 ${stats.armorPenetrationThreshold}`);
   if (config.pierceLimit) tags.push(`穿透 ${config.pierceLimit}`);
   if (config.damageDecayFactor) tags.push(`衰减 ${Math.round(config.damageDecayFactor * 100)}%`);
   if (config.breakArmorDuration) tags.push(`破甲 ${config.breakArmorDuration}s`);
@@ -89,6 +91,7 @@ function plantTags(entry: PlantBookEntry) {
   if (config.shotCount && config.shotCount > 1) tags.push(`每次 ${config.shotCount} 发`);
   if (config.randomElementShot) tags.push(`${Math.round(config.randomElementShot.chance * 100)}% 火元素子弹`);
   if (config.randomBurstShotCount) tags.push('一次性', `随机方向齐射 ${config.randomBurstShotCount} 发`, '子弹伤害随等级提升', '发射后消失');
+  if (config.expandingWave) tags.push(`圆波扩张 ${fmt(stats.projectileSpeed)} 格/秒`, '每发对每只地面怪物最多命中一次');
 
   if (config.instantEffect?.type === 'crossDamage') {
     tags.push('一次性', `延迟 ${config.instantEffect.delaySec}s`, '横竖爆炸', '升级仅伤害');
@@ -186,7 +189,9 @@ function elementTags(entry: ElementBookEntry) {
   const tags: string[] = [];
   if (entry.fireRateMultiplier !== null) tags.push(`攻速 x${entry.fireRateMultiplier}`);
   if (entry.fireRatePenalty !== null) tags.push(`攻速 -${entry.fireRatePenalty}`);
-  if (entry.breakArmor) tags.push(`破甲 ${entry.breakArmor.duration}s`, `无甲 x${entry.breakArmor.multiplier}`);
+  if (entry.breakArmor) tags.push(`破甲 ${entry.breakArmor.duration}s`, `子弹对护甲 x${entry.breakArmor.multiplier}`);
+  if (entry.cfg.armorPenetration) tags.push(`穿甲临界值 +${entry.cfg.armorPenetration.base + entry.cfg.armorPenetration.perLevel * Math.max(0, entry.level - 1)}`);
+  if (entry.cfg.unarmoredDamageMultiplier) tags.push(`自身子弹对无甲 x${entry.cfg.unarmoredDamageMultiplier}`);
   if (entry.burn) tags.push(`灼烧 ${entry.burn.dps}/s`, `${entry.burn.duration}s`);
   if (entry.splash) tags.push(`溅射 ${entry.splash.percent}%`, `半径 ${entry.splash.radius}`);
   if (entry.slow) tags.push(`减速 ${entry.slow.pct}%`, `${entry.slow.duration}s`);
@@ -204,7 +209,7 @@ function singleUseElementNote(entry: ElementBookEntry) {
   const level = entry.level;
   switch (entry.id) {
     case 'gold':
-      return `单独放置：2秒后全场破甲 ${5 + 0.2 * level}s，无护甲目标伤害 x${(1.5 + 0.1 * Math.max(0, level - 1)).toFixed(1)}；冷却20秒。`;
+      return `单独放置：2秒后全场有护甲地面怪物破甲 ${5 + 0.2 * level}s，子弹对护甲伤害 x1.5；不增加穿甲值，对无护甲目标无效果；冷却20秒。`;
     case 'fire':
       return `单独放置：2秒后对半径4.4内敌人造成 ${800 + 50 * level} 伤害，对坦克双倍；冷却30秒。`;
     case 'electric':
@@ -231,7 +236,7 @@ function monsterTags(id: MonsterEntry[0], stats: MonsterEntry[1]) {
       tags.push('高血低速');
       break;
     case 'healer':
-      tags.push('3.5s 治疗', '半径 2.8');
+      tags.push('3.5s 治疗', '半径 2.8', '治疗量为自身等级 × 0.5');
       break;
     case 'evilSniper':
       tags.push('20s 摧毁植物');
@@ -246,7 +251,10 @@ function monsterTags(id: MonsterEntry[0], stats: MonsterEntry[1]) {
       tags.push('死亡加速', '半径 2.8');
       break;
     case 'armored':
-      tags.push('先扣护甲', '破甲打本体');
+      tags.push('先扣护甲', '低于穿甲临界值可打本体');
+      break;
+    case 'goldFence':
+      tags.push('厚甲薄血', '低于穿甲临界值可打本体', '元素命中变色');
       break;
     case 'iceShell':
       tags.push('免疫冻结/减速', '灼烧易伤 x2');
@@ -255,7 +263,7 @@ function monsterTags(id: MonsterEntry[0], stats: MonsterEntry[1]) {
       tags.push('免疫冻结/减速', '灼烧易伤 x2', '30s 范围冻结植物 2s', '死亡全场冻结植物 0.5s');
       break;
     case 'taunter':
-      tags.push('半径 4.5 挑衅', '强制植物锁定', '五芒星/非攻击植物免疫');
+      tags.push('半径 4.5 挑衅', '强制植物锁定', '五芒星/魔泡树/非攻击植物免疫');
       break;
     case 'purifier':
       tags.push('3s 净化', '半径 3', '清除负面状态');
@@ -267,13 +275,13 @@ function monsterTags(id: MonsterEntry[0], stats: MonsterEntry[1]) {
       tags.push('极高生命', '低速', '高漏怪伤害');
       break;
     case 'windShield':
-      tags.push('风盾护甲', '护甲存在时击退减半', '破甲可直击本体');
+      tags.push('风盾护甲', '护甲存在时击退减半', '低于穿甲临界值可打本体');
       break;
     case 'windEye':
       tags.push('首领', '3s 后释放风压', '以后每 10s 一次', '半径 2.8', '怪物加速/植物减攻速', '气旋菇可驱散');
       break;
     case 'balloonSoldier':
-      tags.push('空中单位', '免疫普通植物攻击', '灰烬效果可命中', '霜爆控制生效', '火元素主动伤害可命中', '风元素主动释放可击破');
+      tags.push('空中单位', '仙人掌可伤害及控制', '免疫其他普通植物攻击', '灰烬效果可命中', '霜爆控制生效', '火元素主动伤害可命中', '风元素主动释放可击破');
       break;
     case 'armorRepairer':
       tags.push('5s 修复护甲', '半径 3', '恢复12%最大护甲', '不修复报纸护甲');
@@ -314,6 +322,8 @@ function plantRole(type: PlantType) {
     magnetNeedle: '反甲',
     siegeRamGrass: '拆甲',
     electricFlower: '持续单体',
+    cactus: '对空优先',
+    bubbleTree: '范围攻击',
   };
   return roles[type] ?? '植物';
 }

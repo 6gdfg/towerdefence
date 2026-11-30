@@ -103,12 +103,12 @@ test('all 1348 configured monsters spawn with valid positions, statistics and bo
   assert.equal(total, 1348);
 });
 
-test('release 0.6.1 announces the daily shop, balance changes and confirmed fixes', () => {
-  assert.equal(CURRENT_RELEASE.version, '0.6.1');
+test('release 0.6.2 announces chapter three, balance changes and gameplay updates', () => {
+  assert.equal(CURRENT_RELEASE.version, '0.6.2');
   assert.ok(CURRENT_RELEASE.title.endsWith(CURRENT_RELEASE.version));
   const notes = CURRENT_RELEASE.notes.join('\n');
-  for (const text of ['每日商店', '00:00', '3种植物', '1种元素', '限购一次', '500金币', '1钻石',
-    '火爆辣椒', '700', 'Boss血条', '生命与护甲', '召唤者', '奖励领取校验', '已有资产和正常奖励不变']) {
+  for (const text of ['3-1', '金元素', '仙人掌', '魔泡树', '金栅栏怪', '每日商店', '穿甲临界值',
+    '火爆辣椒', '900', '治疗者', '× 0.5', '拖动种植', '通关可获得经验', '学习板块']) {
     assert.ok(notes.includes(text), text);
   }
 });

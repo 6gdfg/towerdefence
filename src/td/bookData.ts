@@ -34,7 +34,7 @@ export function buildElementBookData(
       const fireRateMultiplier = cfg.fireRateMultiplier != null ? Number(cfg.fireRateMultiplier.toFixed(2)) : null;
       const fireRatePenalty = cfg.fireRatePenalty != null ? Number(cfg.fireRatePenalty.toFixed(2)) : null;
       const breakArmor = cfg.breakArmor ? {
-        multiplier: Number((cfg.breakArmor.multiplier + cfg.breakArmor.bonusPerLevel * (level - 1)).toFixed(2)),
+        multiplier: cfg.breakArmor.multiplier,
         duration: cfg.breakArmor.duration,
       } : null;
       const burn = cfg.burn ? {

@@ -108,6 +108,438 @@ async function openFixture(width: number, height: number, phone = true, mode?: s
   return { context, page, errors };
 }
 
+async function startCardDrag(page: any, context: any, card: any, target: { x: number; y: number }, touch: boolean) {
+  await card.scrollIntoViewIfNeeded();
+  const box = await card.boundingBox();
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const client = touch ? await context.newCDPSession(page) : null;
+  if (client) await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 0 }] });
+  else { await page.mouse.move(start.x, start.y); await page.mouse.down(); }
+  const anchor = { x: start.x + 32, y: start.y };
+  if (client) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...anchor, id: 0 }] });
+  else await page.mouse.move(anchor.x, anchor.y, { steps: 4 });
+  for (let step = 1; step <= 8; step++) {
+    const point = { x: anchor.x + (target.x - anchor.x) * step / 8, y: anchor.y + (target.y - anchor.y) * step / 8 };
+    if (client) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ ...point, id: 0 }] });
+    else await page.mouse.move(point.x, point.y);
+  }
+  return async (cancel = false) => {
+    if (client) {
+      await client.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] });
+      await client.detach();
+    } else {
+      if (cancel) await page.keyboard.press('Escape');
+      await page.mouse.up();
+    }
+  };
+}
+
+async function centralGrid(page: any) {
+  return page.evaluate(() => {
+    const state = (window as any).__tdStore.getState();
+    return state.plantGrid.reduce((best: any, cell: any) =>
+      Math.hypot(cell.x - state.mapWidth / 2, cell.y - state.mapHeight / 2)
+      < Math.hypot(best.x - state.mapWidth / 2, best.y - state.mapHeight / 2) ? cell : best);
+  });
+}
+
+for (const [width, height, phone, touch] of [[1440, 900, false, false], [1024, 768, false, true], [844, 390, true, true]] as const) {
+  test(`card drag plants once at the snapped grid and cancels safely at ${width}x${height}`, options, async () => {
+    const { context, page, errors } = await openFixture(width, height, phone, undefined, touch);
+    try {
+      await page.evaluate(() => (window as any).__tdStore.setState({ running: true, nextSkySunAt: null }));
+      if (phone) await page.getByRole('button', { name: '放大地图', exact: true }).click();
+      const grid = await centralGrid(page);
+      const target = await screenPoint(page, grid);
+      const card = page.getByRole('button', { name: /^瓶子草，/ });
+      let release = await startCardDrag(page, context, card, target, touch);
+      await page.waitForTimeout(150);
+      await page.locator('.game-placement-preview[data-valid="true"]').waitFor();
+      await page.screenshot({ path: `node_modules/.mobile-screenshots/card-drag-${width}.png` });
+      await release();
+      await page.waitForFunction(() => (window as any).__tdStore.getState().towers.length === 1);
+      assert.deepEqual(await page.evaluate(() => {
+        const state = (window as any).__tdStore.getState();
+        return { pos: state.towers[0].pos, count: state.towers.length, gold: state.gold, level: state.towers[0].level };
+      }), { pos: grid, count: 1, gold: 99920, level: 10 });
+      assert.equal(await card.getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.locator('.game-card-drag').count(), 0);
+      release = await startCardDrag(page, context, card, target, touch);
+      await page.locator('.game-placement-preview[data-valid="false"]').waitFor();
+      await release();
+      release = await startCardDrag(page, context, card, { x: target.x + 30, y: target.y + 30 }, touch);
+      await release(true);
+      release = await startCardDrag(page, context, card, { x: 15, y: 15 }, touch);
+      await release();
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 1);
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 99920);
+      assert.equal(await page.locator('.game-card-drag').count(), 0);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test(`ordinary enemy inspection stays clear of bosses and expires after four seconds at ${width}x${height}`, options, async () => {
+    const { context, page, errors } = await openFixture(width, height, phone, undefined, touch);
+    try {
+      await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        const state = store.getState();
+        const base = { pos: state.paths[0][2], hp: 220, maxHp: 220, armorHp: 80, maxArmorHp: 80, speed: 0.4,
+          leakDamage: 1, level: 1, pathId: 0, pathIndex: 2, t: 0, progress: 0.5 };
+        store.setState({ running: true, nextSkySunAt: null, enemies: [
+          { ...base, id: 'inspect', shape: 'iceShell' },
+          { ...base, pos: state.paths[0][3], speed: 0, id: 'inspect-boss', shape: 'bunker', isBoss: true },
+        ] });
+      });
+      const enemy = page.locator('[data-enemy-id="inspect"]');
+      await page.locator('.boss-health-area').waitFor();
+      const mapBefore = await page.locator('.game-map-svg').boundingBox();
+      await enemy.click({ force: true });
+      const inspection = page.getByRole('region', { name: '怪物信息' });
+      await inspection.waitFor();
+      assert.match(await inspection.textContent(), /冰壳怪.*Lv\.1.*220\/220.*80\/80/);
+      const infoBox = await inspection.boundingBox();
+      const map = await page.locator('.game-map-svg').boundingBox();
+      assert.ok(infoBox.y + infoBox.height <= map.y + 1, JSON.stringify({ infoBox, map }));
+      assert.deepEqual(map, mapBefore);
+      if (phone) assert.equal(await page.locator('.boss-health-area').count(), 0);
+      else {
+        const boss = await page.locator('.boss-health-area').boundingBox();
+        assert.ok(boss.x + boss.width <= infoBox.x, JSON.stringify({ boss, infoBox }));
+      }
+      await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        store.setState({ running: true, enemies: store.getState().enemies.map((e: any) => e.id === 'inspect'
+          ? { ...e, hp: 123.2, armorHp: 0, speed: 0.4 } : e) });
+      });
+      await page.waitForFunction(() => document.querySelector('.enemy-inspection')?.textContent?.includes('124/220'));
+      await page.screenshot({ path: `node_modules/.mobile-screenshots/enemy-inspection-${width}.png` });
+      await page.waitForTimeout(2200);
+      assert.equal(await inspection.isVisible(), true);
+      assert.ok(await page.evaluate(() => (window as any).__tdStore.getState().enemies.find((e: any) => e.id === 'inspect').t) > 0);
+      await enemy.click({ force: true });
+      await page.waitForTimeout(1900);
+      assert.equal(await inspection.isVisible(), true);
+      await page.waitForTimeout(2300);
+      assert.equal(await inspection.count(), 0);
+      await page.locator('.boss-health-area').waitFor();
+      await enemy.click({ force: true });
+      await inspection.waitFor();
+      await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        store.setState({ enemies: store.getState().enemies.filter((e: any) => e.id !== 'inspect') });
+      });
+      await page.waitForFunction(() => !document.querySelector('.enemy-inspection'));
+      await page.locator('.boss-health-area').waitFor();
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
+test('card drag preserves overlay, element, cooldown and sunlight-priority rules', options, async () => {
+  const { context, page, errors } = await openFixture(1440, 900, false);
+  try {
+    await page.evaluate(() => (window as any).__tdStore.setState({ running: false, nextSkySunAt: null, gold: 1000 }));
+    const grid = await centralGrid(page);
+    const target = await screenPoint(page, grid);
+    const drag = async (name: RegExp, point = target) => { const release = await startCardDrag(page, context, page.getByRole('button', { name }), point, false); await release(); };
+    await drag(/^瓶子草，/);
+    await drag(/^南瓜头，/);
+    assert.deepEqual(await page.evaluate(() => {
+      const state = (window as any).__tdStore.getState();
+      return { towers: state.towers.length, covers: state.plantCovers.length, gold: state.gold };
+    }), { towers: 1, covers: 1, gold: 820 });
+    await drag(/^南瓜头，/);
+    await drag(/^火元素，/);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers[0].element.type), 'fire');
+    await drag(/^冰元素，/);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 720);
+    await page.evaluate((grid: any) => {
+      const store = (window as any).__tdStore;
+      store.setState({ sunPickups: [{ id: 'drop-sun', pos: grid, value: 20, source: 'plant', createdAt: 0, expiresAt: 100 }] });
+    }, grid);
+    await drag(/^南瓜头，/);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 740);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().sunPickups[0].collecting), true);
+    await page.evaluate(() => {
+      const store = (window as any).__tdStore;
+      store.setState({ sunPickups: [], gold: 0 });
+    });
+    const empty = { x: target.x + 30, y: target.y + 30 };
+    await drag(/^瓶子草，/, empty);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 1);
+    await page.evaluate(() => {
+      const store = (window as any).__tdStore;
+      store.setState({ gold: 1000, plantCooldowns: { hotPepper: 10 } });
+    });
+    assert.equal(await page.getByRole('button', { name: /^火爆辣椒，/ }).isDisabled(), true);
+    await page.evaluate(() => (window as any).__tdStore.setState({ availablePlants: ['bottleGrass', 'pumpkinHead'] }));
+    const card = page.getByRole('button', { name: /^瓶子草，/ });
+    const release = await startCardDrag(page, context, card, empty, false);
+    await page.evaluate(() => {
+      const store = (window as any).__tdStore;
+      store.setState({ paths: store.getState().paths.map((path: any) => path.map((pos: any, index: number) =>
+        index === 0 ? { ...pos, x: pos.x + 1 } : pos)) });
+    });
+    await page.waitForFunction(() => !document.querySelector('.game-card-drag'));
+    await release();
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 1);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('conveyor card drag consumes only a successful item and keeps its player level', options, async () => {
+  const { context, page, errors } = await openFixture(844, 390, true, 'conveyor');
+  try {
+    await page.evaluate(() => (window as any).__tdStore.setState({ running: false, nextSkySunAt: null, gold: 0 }));
+    const grid = await centralGrid(page);
+    const target = await screenPoint(page, grid);
+    let release = await startCardDrag(page, context, page.getByRole('button', { name: '瓶子草', exact: true }).first(), target, true);
+    await release();
+    assert.deepEqual(await page.evaluate(() => {
+      const state = (window as any).__tdStore.getState();
+      return { count: state.conveyorQueue.length, gold: state.gold, level: state.towers[0].level };
+    }), { count: 19, gold: 0, level: 10 });
+    release = await startCardDrag(page, context, page.getByRole('button', { name: '瓶子草', exact: true }).first(), target, true);
+    await release();
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().conveyorQueue.length), 19);
+    release = await startCardDrag(page, context, page.getByRole('button', { name: '火元素', exact: true }), target, true);
+    await release();
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().conveyorQueue.length), 18);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers[0].element.level), 10);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('vertical touch scrolling and a second finger cancel card drag without spending sunlight', options, async () => {
+  const { context, page, errors } = await openFixture(844, 390);
+  try {
+    await page.evaluate(() => (window as any).__tdStore.setState({ running: false, nextSkySunAt: null }));
+    const card = page.getByRole('button', { name: /^双发瓶子草，/ });
+    const box = await card.boundingBox();
+    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    const client = await context.newCDPSession(page);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...start, id: 0 }] });
+    for (let distance = 10; distance <= 90; distance += 10) {
+      await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: start.x, y: start.y - distance, id: 0 }] });
+    }
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(() => document.querySelector('.game-sidepanel-content')!.scrollTop > 0);
+    assert.equal(await page.locator('.game-card-drag').count(), 0);
+    const target = await screenPoint(page, await centralGrid(page));
+    const release = await startCardDrag(page, context, card, target, true);
+    await page.locator('.game-card-drag').waitFor();
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
+      { ...target, id: 0 }, { x: target.x + 40, y: target.y, id: 1 },
+    ] });
+    await page.waitForFunction(() => !document.querySelector('.game-card-drag'));
+    await release();
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 0);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 100000);
+    await client.detach();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('enemy inspection works with a selected plant, element or shovel without spending resources', options, async () => {
+  const { context, page, errors } = await openFixture(1440, 900, false);
+  try {
+    const grid = await centralGrid(page);
+    await page.evaluate((grid: any) => {
+      const store = (window as any).__tdStore;
+      store.setState({ running: false, nextSkySunAt: null, enemies: [{ id: 'input-priority', shape: 'circle', pos: store.getState().paths[0][2],
+        hp: 500, maxHp: 500, speed: 0, leakDamage: 1, level: 1, pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
+    }, grid);
+    const target = await screenPoint(page, grid);
+    const card = page.getByRole('button', { name: /^瓶子草，/ });
+    const enemy = page.locator('[data-enemy-id="input-priority"]');
+    await card.click();
+    await enemy.click();
+    await page.getByRole('region', { name: '怪物信息' }).waitFor();
+    assert.equal(await card.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 100000);
+    await page.mouse.click(target.x, target.y);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 1);
+    assert.equal(await page.locator('.enemy-inspection').count(), 1);
+    await card.click();
+    assert.equal(await card.getAttribute('aria-pressed'), 'false');
+    const element = page.getByRole('button', { name: /^火元素，/ });
+    await element.click();
+    await enemy.click();
+    assert.equal(await element.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 99920);
+    await element.click();
+    const shovel = page.getByRole('button', { name: '铲子', exact: true });
+    await shovel.click();
+    await enemy.click();
+    assert.equal(await shovel.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 1);
+    await shovel.click();
+    await page.evaluate(() => (window as any).__tdStore.setState({ enemies: [] }));
+    await page.waitForFunction(() => !document.querySelector('.enemy-inspection'));
+    await page.evaluate((grid: any) => {
+      const store = (window as any).__tdStore;
+      store.setState({ sunPickups: [{ id: 'inspection-sun', pos: grid, value: 20, source: 'plant', createdAt: 0, expiresAt: 100 }] });
+    }, grid);
+    await page.mouse.click(target.x, target.y);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().sunPickups[0].collecting), true);
+    assert.equal(await page.locator('.enemy-inspection').count(), 0);
+    await page.evaluate(() => (window as any).__tdStore.setState({ enemies: [], sunPickups: [] }));
+    await page.getByRole('button', { name: '铲子', exact: true }).click();
+    await page.mouse.click(target.x, target.y);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 0);
+    await page.evaluate((grid: any) => {
+      const store = (window as any).__tdStore;
+      store.setState({ atModeConfig: { type: 'whackAMole', whackAMole: { plants: ['bottleGrass'], hammerBaseDamage: 30 } },
+        running: true, enemies: [{ id: 'hammer-priority', shape: 'circle', pos: grid, hp: 500, maxHp: 500,
+          speed: 0, leakDamage: 1, level: 1, pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
+    }, grid);
+    await page.mouse.click(target.x, target.y);
+    assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().enemies[0].hp), 470);
+    assert.equal(await page.locator('.enemy-inspection').count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+for (const [width, height, phone] of [[1440, 900, false], [844, 390, true]] as const) {
+  test(`selected cards can be canceled even during plant cooldown at ${width}x${height}`, options, async () => {
+    const { context, page, errors } = await openFixture(width, height, phone);
+    try {
+      await page.evaluate(() => (window as any).__tdStore.setState({ running: false, nextSkySunAt: null }));
+      const plant = page.getByRole('button', { name: /^瓶子草，/ });
+      await plant.click();
+      assert.equal(await plant.getAttribute('aria-pressed'), 'true');
+      await plant.click();
+      assert.equal(await plant.getAttribute('aria-pressed'), 'false');
+      const pepper = page.getByRole('button', { name: /^火爆辣椒，/ });
+      await pepper.scrollIntoViewIfNeeded();
+      await pepper.click();
+      await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        store.setState({ plantCooldowns: { hotPepper: store.getState().gameTime + 40 } });
+      });
+      assert.equal(await pepper.isDisabled(), false);
+      await pepper.click();
+      assert.equal(await pepper.getAttribute('aria-pressed'), 'false');
+      assert.equal(await pepper.isDisabled(), true);
+      if (phone) await page.getByRole('tab', { name: '元素', exact: true }).click();
+      const element = page.getByRole('button', { name: /^火元素，/ });
+      await element.click();
+      await element.click();
+      assert.equal(await element.getAttribute('aria-pressed'), 'false');
+      const shovel = page.getByRole('button', { name: '铲子', exact: true });
+      await shovel.click();
+      await shovel.click();
+      assert.equal(await shovel.getAttribute('aria-pressed'), 'false');
+      await element.click();
+      await page.keyboard.press('Escape');
+      assert.equal(await element.getAttribute('aria-pressed'), 'false');
+      await element.click();
+      await page.locator('.game-map-svg').click({ button: 'right' });
+      assert.equal(await element.getAttribute('aria-pressed'), 'false');
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 100000);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
+test('gold fence displays a gold silhouette and an element hit overrides its color', options, async () => {
+  const { context, page, errors } = await openFixture(844, 390);
+  try {
+    await page.evaluate(() => {
+      const store = (window as any).__tdStore;
+      const pos = store.getState().paths[0][0];
+      store.setState({ running: false, nextSkySunAt: null, enemies: [{ id: 'gold-fence', shape: 'goldFence',
+        pos, hp: 20, maxHp: 20, armorHp: 500, maxArmorHp: 500, speed: 0, leakDamage: 2, level: 1,
+        pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
+    });
+    const fence = page.locator('[data-enemy-id="gold-fence"] svg path');
+    await fence.waitFor();
+    assert.match(await fence.getAttribute('stroke'), /^rgba\(217,119,6,/);
+    await page.evaluate(() => {
+      const store = (window as any).__tdStore;
+      const enemy = store.getState().enemies[0];
+      store.setState({ running: true, projectiles: [{ id: 'gold-fence-test-shot', pos: enemy.pos, targetId: enemy.id,
+        from: 'bottleGrass', elementType: 'electric', speed: 10, damage: 10 }] });
+      store.getState().update(0.01);
+      store.setState({ running: false });
+    });
+    await page.waitForFunction(() => document.querySelector('[data-enemy-id="gold-fence"] svg path')?.getAttribute('stroke') === '#7c3aed');
+    await page.screenshot({ path: 'node_modules/.mobile-screenshots/gold-fence-844.png' });
+    await page.evaluate(() => {
+      const store = (window as any).__tdStore;
+      store.setState({ running: true });
+      store.getState().update(0.65);
+      store.setState({ running: false });
+    });
+    assert.match(await fence.getAttribute('stroke'), /^rgba\(217,119,6,/);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+for (const [width, height, phone] of [[1280, 800, false], [844, 390, true]] as const) {
+  test(`bubble tree shows damage only on impact at ${width}x${height}`, options, async () => {
+    const { context, page, errors } = await openFixture(width, height, phone);
+    try {
+      const card = page.getByRole('button', { name: '魔泡树，200阳光', exact: true });
+      await card.scrollIntoViewIfNeeded();
+      assert.equal(await card.locator('svg').first().locator('circle').count(), 2);
+      const launch = await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        const state = store.getState();
+        const pos = state.paths[0][0];
+        const plantPos = state.plantGrid.find((cell: any) => Math.hypot(cell.x - pos.x, cell.y - pos.y) < 3.5);
+        state.placeTower('bubbleTree', plantPos);
+        store.setState({ running: true, nextSkySunAt: null, enemies: [{ id: 'bubble-target', shape: 'circle',
+          pos, hp: 500, maxHp: 500, speed: 0, leakDamage: 1, level: 1, pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
+        store.getState().update(0.01);
+        store.setState({ running: false });
+        return { hp: store.getState().enemies[0].hp, id: store.getState().towers[0].id };
+      });
+      const map = page.locator('.game-map-svg');
+      const tower = map.locator(`[data-tower-id="${launch.id}"]`);
+      await tower.waitFor();
+      assert.equal(await tower.locator('svg circle').count(), 2);
+      assert.equal(launch.hp, 500);
+      assert.equal(await map.getByText('15', { exact: true }).count(), 0);
+      const hit = await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        store.setState({ running: true });
+        store.getState().update(0.5);
+        store.setState({ running: false });
+        return store.getState().enemies[0].hp;
+      });
+      assert.equal(hit, 485.5);
+      await map.getByText('15', { exact: true }).waitFor();
+      await page.screenshot({ path: `node_modules/.mobile-screenshots/bubble-tree-${width}.png` });
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+
+  test(`cactus renders in game and damages airborne targets at ${width}x${height}`, options, async () => {
+    const { context, page, errors } = await openFixture(width, height, phone);
+    try {
+      const state = await page.evaluate(() => {
+        const store = (window as any).__tdStore;
+        const current = store.getState();
+        const pos = current.paths[0][0];
+        const plantPos = current.plantGrid.find((cell: any) => Math.hypot(cell.x - pos.x, cell.y - pos.y) < 3.5);
+        store.getState().placeTower('cactus', plantPos);
+        store.setState({ running: true, enemies: [{ id: 'air-cactus', shape: 'balloonSoldier',
+          pos: { ...pos }, hp: 500, maxHp: 500, speed: 0, leakDamage: 1, level: 1,
+          pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
+        store.getState().update(0.5);
+        store.setState({ running: false });
+        return { hp: store.getState().enemies[0].hp, type: store.getState().towers[0].type };
+      });
+      assert.deepEqual(state, { hp: 456.5, type: 'cactus' });
+      assert.equal(await page.getByRole('button', { name: '仙人掌，150阳光', exact: true }).isVisible(), true);
+      await page.screenshot({ path: `node_modules/.mobile-screenshots/cactus-${width}.png` });
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
+
 for (const [width, height, phone] of [[1797, 900, false], [1024, 768, false], [844, 390, true], [568, 320, true]] as const) {
   test(`combo is centered and does not overlap stats or controls at ${width}x${height}`, options, async () => {
     const { context, page, errors } = await openFixture(width, height, phone);

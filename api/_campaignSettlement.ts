@@ -1,16 +1,24 @@
 import { getSql, createId } from './_db.js';
 import { LEVEL_UNLOCK_REQUIREMENTS } from '../shared/unlocks.js';
 import { CHEST_REWARD_CONFIG, MAX_CHEST_INVENTORY, REPEAT_CLEAR_COIN_MULTIPLIER, getRepeatClearChestRewardConfig, getStarRewardConfig, type ChestType } from '../shared/rewards.js';
+import type { CampaignConfig } from './_campaignRuns.js';
 
 type ClearRequest = {
   playerId: string;
   levelId: string;
   star: number;
-  difficulty?: string;
+  difficulty: CampaignConfig['difficulty'];
   fullHealth: boolean;
   challengeDiamonds: number;
   clearId: string | null;
 };
+
+const CLEAR_EXPERIENCE = {
+  EZ: { first: 5, repeat: 1 },
+  HD: { first: 10, repeat: 2 },
+  IN: { first: 15, repeat: 3 },
+  AT: { first: 20, repeat: 5 },
+} as const;
 
 function randInt(min: number, max: number) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -27,6 +35,7 @@ function chestOffers(types: ChestType[]) {
 export async function settleCampaignClear(request: ClearRequest) {
   const { playerId, levelId, star, difficulty, fullHealth, challengeDiamonds, clearId } = request;
   const isAt = difficulty === 'AT';
+  const experience = CLEAR_EXPERIENCE[difficulty];
   const config = getStarRewardConfig(star);
   const baseCoins = randInt(config.coins.min, config.coins.max);
   const firstCoins = isAt ? randInt(5000, 8000) : baseCoins;
@@ -57,12 +66,14 @@ export async function settleCampaignClear(request: ClearRequest) {
           previous.full_health OR $4::boolean AS full_health, previous.at_clear OR $5::boolean AS at_clear,
           $4::boolean AND NOT previous.full_health AS new_full_health,
           $5::boolean AND NOT previous.at_clear AS at_first_clear,
-          CASE WHEN $5::boolean THEN NOT previous.at_clear ELSE $3::integer > previous.star END AS new_record,
-          CASE WHEN (CASE WHEN $5::boolean THEN NOT previous.at_clear ELSE $3::integer > previous.star END)
-            THEN $7::bigint ELSE $8::bigint END AS coins,
+          clear_kind.new_record,
+          CASE WHEN clear_kind.new_record THEN $7::bigint ELSE $8::bigint END AS coins,
+          CASE WHEN clear_kind.new_record THEN $14::bigint ELSE $15::bigint END AS experience,
           $6::numeric + CASE WHEN $5::boolean AND NOT previous.at_clear THEN 1 ELSE 0 END AS diamonds,
           CASE WHEN $2::text='L4' AND previous.star=0 THEN 1 ELSE 0 END AS magic_keys
-        FROM previous WHERE EXISTS (SELECT 1 FROM consumed)
+        FROM previous CROSS JOIN LATERAL (
+          SELECT CASE WHEN $5::boolean THEN NOT previous.at_clear ELSE $3::integer > previous.star END AS new_record
+        ) clear_kind WHERE EXISTS (SELECT 1 FROM consumed)
       ), progress_saved AS (
         INSERT INTO player_progress(player_id, level_id, max_star, in_full_health_clear, at_cleared)
         SELECT $1::text, $2::text, next_star, full_health, at_clear FROM outcome
@@ -81,7 +92,8 @@ export async function settleCampaignClear(request: ClearRequest) {
         ON CONFLICT(player_id, item_id) DO UPDATE SET unlocked=TRUE, unlocked_at=NOW() RETURNING item_id
       ), credited AS (
         UPDATE player_wallet SET coins=player_wallet.coins+outcome.coins, magic_keys=player_wallet.magic_keys+outcome.magic_keys,
-          diamonds=player_wallet.diamonds+outcome.diamonds, updated_at=NOW()
+          diamonds=player_wallet.diamonds+outcome.diamonds,
+          experience=COALESCE(player_wallet.experience, 0)+outcome.experience, updated_at=NOW()
         FROM outcome, progress_saved WHERE player_wallet.player_id=progress_saved.player_id RETURNING player_wallet.player_id
       ), capacity AS (
         SELECT GREATEST(0, $13::integer-COUNT(*)) AS slots FROM chests WHERE player_id=$1::text
@@ -98,7 +110,7 @@ export async function settleCampaignClear(request: ClearRequest) {
           (array_agg(awarded.chest_id ORDER BY ordinality))[1] AS first_id, COUNT(*) AS count
         FROM offers JOIN awarded ON offers.value->>'chest_id'=awarded.chest_id
       ), result AS (
-        SELECT jsonb_build_object('ok', TRUE, 'star', next_star, 'previousStar', previous_star, 'rewardCoins', coins,
+        SELECT jsonb_build_object('ok', TRUE, 'star', next_star, 'previousStar', previous_star, 'rewardCoins', coins, 'rewardExperience', experience,
           'rewardMagicKeys', magic_keys, 'diamondReward', diamonds, 'newRecord', new_record, 'atFirstClear', at_first_clear,
           'atCleared', at_clear, 'fullHealthClear', full_health, 'newFullHealthClear', new_full_health,
           'newUnlocks', COALESCE((SELECT jsonb_agg(item_id) FROM unlocked), '[]'::jsonb),
@@ -111,7 +123,8 @@ export async function settleCampaignClear(request: ClearRequest) {
       )
       SELECT response, FALSE AS duplicate FROM result UNION ALL SELECT response, TRUE AS duplicate FROM cached`,
     [playerId, levelId, star, fullHealth, isAt, challengeDiamonds, firstCoins, repeatCoins, JSON.stringify(unlocks),
-      JSON.stringify(chestOffers(isAt ? ['epic', 'epic', 'legendary'] : [config.chestType])), JSON.stringify(chestOffers(repeatTypes)), clearId, MAX_CHEST_INVENTORY]),
+      JSON.stringify(chestOffers(isAt ? ['epic', 'epic', 'legendary'] : [config.chestType])), JSON.stringify(chestOffers(repeatTypes)), clearId, MAX_CHEST_INVENTORY,
+      experience.first, experience.repeat]),
     tx`DELETE FROM campaign_clear_claims WHERE player_id=${playerId} AND clear_id NOT IN (
       SELECT clear_id FROM campaign_clear_claims WHERE player_id=${playerId} ORDER BY created_at DESC, clear_id DESC LIMIT 20
     )`,

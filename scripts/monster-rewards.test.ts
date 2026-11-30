@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { MONSTER_BASE_STATS } from '../src/td/levels';
+import { getLevelSpecForDifficulty, LEVELS, MONSTER_BASE_STATS } from '../src/td/levels';
 import { BALANCE_LAB_LEVEL_DRAFTS } from '../src/td/balanceDraft.generated';
+import { MAPS } from '../src/td/maps';
 import { useTDStore } from '../src/td/store';
 import { getConveyorItemLevel } from '../src/td/atMode';
 import type { Enemy, ShapeType } from '../src/td/types';
@@ -11,7 +12,7 @@ const rewards: Record<ShapeType, number> = {
   circle: 7, triangle: 5, square: 10, healer: 12, evilSniper: 15, rager: 12, summoner: 15,
   igniter: 4, armored: 15, iceShell: 13, freezer: 7, taunter: 12, purifier: 9,
   angryWriter: 17, bunker: 20, windShield: 7, windEye: 14, balloonSoldier: 7,
-  armorRepairer: 11, tank: 7, jackInTheBox: 7,
+  armorRepairer: 11, tank: 7, jackInTheBox: 7, goldFence: 15,
 };
 function reset() {
   useTDStore.getState().loadLevel({ startGold: 1000, lives: 20, waves: [{ groups: [] }] }, {
@@ -47,6 +48,19 @@ test('the documented kill sunlight agrees with runtime rewards for every monster
     assert.ok(row, shape);
     assert.equal(Number.parseInt(row.split('|')[7].trim(), 10), amount, shape);
   }
+});
+
+test('healers restore half their own level, preserve fractions and respect range and maximum health', () => {
+  reset();
+  const healer = { ...enemy('healer'), id: 'healer', level: 41, hp: 60, maxHp: 700, specialTimer: 0 };
+  const nearby = { ...enemy('circle'), id: 'nearby', level: 1, hp: 5, maxHp: 100 };
+  const capped = { ...nearby, id: 'capped', hp: 99 };
+  const outside = { ...nearby, id: 'outside', pos: { x: 8, y: 5 }, t: 0.08, progress: 0.08 };
+  useTDStore.setState({ enemies: [healer, nearby, capped, outside] });
+  useTDStore.getState().update(0.25);
+  const state = useTDStore.getState();
+  assert.deepEqual(state.enemies.map(target => target.hp), [60, 25.5, 100, 5]);
+  assert.equal(state.enemies[0].specialTimer, 3.75);
 });
 
 test('last stand overrides including zero remain unchanged for ordinary enemies and bosses', () => {
@@ -93,6 +107,24 @@ test('conveyor placement and element attachment/release use resolved levels with
   assert.ok(useTDStore.getState().elementCooldowns.ice! > 0);
   assert.equal(useTDStore.getState().gold, 1000);
   assert.equal(useTDStore.getState().conveyorQueue.length, 0);
+});
+
+test('3-1 EZ and HD resolve to their drafted maps and culminate in gold fence bosses', () => {
+  const level = LEVELS[16];
+  assert.equal(level.id, 'L17');
+  assert.equal(level.name, '3-1');
+  for (const [difficulty, rating, waveCount, maxNormalLevel] of [['EZ', 9, 4, 50], ['HD', 14, 5, 85]] as const) {
+    const draft = BALANCE_LAB_LEVEL_DRAFTS.find(candidate => candidate.sourceLevelId === level.id && candidate.difficulty === difficulty)!;
+    const playable = getLevelSpecForDifficulty(level, difficulty);
+    assert.equal(draft.rating, rating);
+    assert.equal(playable.waves.length, waveCount);
+    assert.equal(MAPS.find(map => map.id === playable.mapId)?.name, draft.mapName);
+    const groups = playable.waves.flatMap(wave => wave.groups);
+    assert.equal(Math.max(...groups.filter(group => !group.isBoss).map(group => group.level)), maxNormalLevel);
+    const finale = playable.waves.at(-1)!.groups.filter(group => group.isBoss);
+    assert.ok(finale.every(group => group.type === 'goldFence'));
+    assert.deepEqual(finale.map(group => group.pathId), difficulty === 'HD' ? [0, 1] : [undefined]);
+  }
 });
 
 test('2-8 AT preserves the two authored waves and progresses from smaller bosses to the tank finale', () => {

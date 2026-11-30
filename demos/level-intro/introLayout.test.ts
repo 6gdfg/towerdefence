@@ -8,7 +8,7 @@ import { INTRO_TIPS } from './tips';
 test('tips stay concise and cover each special AT mode and companion page without duplicates', () => {
   assert.equal(new Set(INTRO_TIPS).size, INTRO_TIPS.length);
   for (const tip of INTRO_TIPS) assert.ok(tip.trim() && Array.from(tip).length <= 50, tip);
-  for (const topic of ['传送带', '孤注一掷', '灵活多变', '打地鼠', '神出鬼没', '无尽', '实验室', '花园', '图鉴', '学习', '排行榜']) {
+  for (const topic of ['传送带', '孤注一掷', '灵活多变', '打地鼠', '神出鬼没', '无尽', '实验室', '花园', '图鉴', '排行榜']) {
     assert.ok(INTRO_TIPS.some(tip => tip.includes(topic)), topic);
   }
 });

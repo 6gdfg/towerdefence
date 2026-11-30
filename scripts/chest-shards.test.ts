@@ -7,9 +7,9 @@ test('the shared chest pool includes each upgradeable plant and every element ex
   const expected = [...PLANT_ITEM_IDS.filter(id => !(NON_UPGRADEABLE_PLANT_ITEMS as readonly string[]).includes(id)), ...ELEMENT_ITEM_IDS];
   assert.deepEqual(CHEST_SHARD_REWARD_POOL, expected);
   assert.equal(new Set(CHEST_SHARD_REWARD_POOL).size, CHEST_SHARD_REWARD_POOL.length);
-  assert.equal(CHEST_SHARD_REWARD_POOL.length, 29);
+  assert.equal(CHEST_SHARD_REWARD_POOL.length, expected.length);
   assert.ok(!CHEST_SHARD_REWARD_POOL.includes('pumpkinHead'));
-  for (const id of ['sniper', 'machineGun', 'sunlightFlower', 'dandelion']) assert.ok(CHEST_SHARD_REWARD_POOL.includes(id));
+  for (const id of ['sniper', 'machineGun', 'sunlightFlower', 'dandelion', 'cactus', 'bubbleTree']) assert.ok(CHEST_SHARD_REWARD_POOL.includes(id));
 });
 
 test('equal-width random intervals select every fragment equally without weighted bias', context => {

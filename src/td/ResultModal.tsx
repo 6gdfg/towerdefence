@@ -71,6 +71,7 @@ export default function ResultModal({
       : [];
   const showReward = Boolean(reward && (
     reward.coins > 0
+    || (reward.experience ?? 0) > 0
     || (reward.diamonds ?? 0) > 0
     || chestTypes.length > 0
     || Boolean(reward.message)
@@ -104,6 +105,12 @@ export default function ResultModal({
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginTop: 4 }}>
                 <span>钻石</span>
                 <span style={{ fontWeight: 600, color: '#0ea5e9' }}>+{reward.diamonds ?? 0}</span>
+              </div>
+            )}
+            {(reward.experience ?? 0) > 0 && (
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginTop: 4 }}>
+                <span>经验</span>
+                <span style={{ fontWeight: 600, color: '#059669' }}>+{reward.experience}</span>
               </div>
             )}
             {chestTypes.length > 0 ? (

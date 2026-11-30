@@ -111,7 +111,7 @@ export default function ShopPage({ onBack }: ShopPageProps) {
     <AuthBar wallet={shop ?? undefined} />
     <main className="shop-shell">
       <header className="shop-header">
-        <div><span className="study-kicker">SHOP</span><h1>商店</h1></div>
+        <div><span className="section-kicker">SHOP</span><h1>商店</h1></div>
         <button className="action-button" onClick={onBack}><ArrowLeft size={16} />返回主页</button>
       </header>
       {error && <div className="shop-error" role="alert">{error}</div>}

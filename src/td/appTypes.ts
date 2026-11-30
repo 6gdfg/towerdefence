@@ -33,6 +33,7 @@ export type CloudChest = {
 
 export type WinReward = {
   coins: number;
+  experience?: number;
   chestType?: string | null;
   chestTypes?: string[];
   chestAwarded?: boolean;

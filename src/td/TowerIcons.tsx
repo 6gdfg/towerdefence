@@ -28,6 +28,7 @@ const STROKE_WIDTH = 2.2;
 export function getMonsterThemeColor(type: ShapeType) {
   if (type === 'iceShell' || type === 'freezer') return '#2563eb';
   if (type === 'balloonSoldier') return '#16a34a';
+  if (type === 'goldFence') return '#d97706';
   return '#475569';
 }
 
@@ -200,6 +201,23 @@ export function PlantIcon({ type, color = DEFAULT_ICON_COLOR, size = 28, style }
           <circle cx="14" cy="18.5" r="1.5" fill="none" stroke={stroke} strokeWidth={STROKE_WIDTH * 0.75} />
         </svg>
       );
+    case 'cactus':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" style={style} aria-hidden="true">
+          <path d="M9 21 V6 A3 3 0 0 1 15 6 V21 M9 14 H6 A2 2 0 0 1 4 12 V9 M15 11 H18 A2 2 0 0 0 20 9 V6 M7 21 H17"
+            fill="none" stroke={stroke} strokeWidth={STROKE_WIDTH} strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M7 6 H9 M15 16 H17 M11 9 H13" fill="none" stroke={stroke} strokeWidth={1.4} strokeLinecap="round" />
+        </svg>
+      );
+    case 'bubbleTree':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" style={style} aria-hidden="true">
+          <circle cx="10" cy="10" r="6.5" fill="none" stroke={stroke} strokeWidth={STROKE_WIDTH} />
+          <circle cx="19" cy="5" r="2.6" fill="none" stroke={stroke} strokeWidth={1.5} />
+          <path d="M7 8a3.2 3.2 0 0 1 3-1.7M10 16.5V21m-3 0h6m-.5-4.9 3-2.6"
+            fill="none" stroke={stroke} strokeWidth={1.8} strokeLinecap="round" />
+        </svg>
+      );
     case 'electricFlower':
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" style={style} aria-hidden="true">
@@ -263,6 +281,13 @@ export function MonsterIcon({ type, color, size = 28, style }: MonsterIconProps)
         <svg width={size} height={size} viewBox="0 0 24 24" style={style} aria-hidden="true">
           <rect x="3.5" y="4.5" width="17" height="16" fill="none" stroke={stroke} strokeWidth={strokeWidth} rx={3} ry={3} />
           <path d="M7 8 H17 M7 12 H17 M7 16 H17 M12 4.5 V20.5" fill="none" stroke={stroke} strokeWidth={strokeWidth * 0.62} strokeLinecap="round" />
+        </svg>
+      );
+    case 'goldFence':
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" style={style} aria-hidden="true">
+          <path d="M4 20V7l2-3 2 3v13m2 0V7l2-3 2 3v13m2 0V7l2-3 2 3v13M3 10h18M3 17h18"
+            fill="none" stroke={stroke} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       );
     case 'angryWriter':

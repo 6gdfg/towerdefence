@@ -368,4 +368,15 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
       )`,
     ],
   },
+  {
+    id: '022_remove_study',
+    description: 'Remove retired vocabulary progress, practice sessions and task data',
+    statements: [
+      `DROP TABLE IF EXISTS player_study_progress, practice_runs`,
+      `UPDATE player_task_progress
+        SET progress = progress - ARRAY['browseSeen', 'weeklyBrowseSeen', 'browse', 'practice', 'weeklyBrowse', 'weeklyPractice', 'weeklyKey']::text[]
+        WHERE jsonb_typeof(progress) = 'object'
+          AND progress ?| ARRAY['browseSeen', 'weeklyBrowseSeen', 'browse', 'practice', 'weeklyBrowse', 'weeklyPractice', 'weeklyKey']::text[]`,
+    ],
+  },
 ];

@@ -4,20 +4,20 @@ import { BASE_PLANTS_CONFIG, computePlantStats } from '../src/td/plants';
 import { useTDStore } from '../src/td/store';
 import type { Enemy, Tower } from '../src/td/types';
 
-test('hot pepper has 700 base damage and upgrades only its damage', () => {
+test('hot pepper has 900 base damage, a 40-second cooldown and upgrades only its damage', () => {
   const base = BASE_PLANTS_CONFIG.hotPepper;
-  assert.equal(base.damage, 700);
+  assert.equal(base.damage, 900);
   assert.equal(base.cost, 200);
-  assert.equal(base.placementCooldown, 60);
+  assert.equal(base.placementCooldown, 40);
   assert.equal(base.elementAllowed, false);
   const stats = computePlantStats(base, 11);
-  assert.equal(stats.damage, 1050);
+  assert.equal(stats.damage, 1350);
   assert.equal(stats.range, 0);
   assert.equal(stats.fireRate, 0);
   assert.equal(stats.projectileSpeed, 0);
 });
 
-for (const [level, damage] of [[1, 700], [11, 1050]] as const) {
+for (const [level, damage] of [[1, 900], [11, 1350]] as const) {
   test(`level ${level} hot pepper deals ${damage} cross damage after its delay, including balloons`, () => {
     useTDStore.getState().loadLevel({ startGold: 10000, lives: 20, waves: [{ groups: [] }] }, {
       path: [[{ x: 0, y: 5 }, { x: 20, y: 5 }], [{ x: 0, y: 9 }, { x: 20, y: 9 }]],

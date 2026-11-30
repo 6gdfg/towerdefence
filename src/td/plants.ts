@@ -14,6 +14,7 @@ export interface BasePlantConfig {
   projectileSpeed: number;
   shotCount?: number;
   radialShotCount?: number;
+  expandingWave?: boolean;
   randomBurstShotCount?: number;
   randomElementShot?: {
     type: ElementType;
@@ -23,6 +24,8 @@ export interface BasePlantConfig {
   overlayType?: 'pumpkinHead';
   upgradeable?: boolean;
   penetration?: boolean;
+  armorPenetrationThreshold?: number;
+  attacksAir?: boolean;
   pierceLimit?: number;
   damageDecayFactor?: number;
   returnToSource?: boolean;
@@ -110,9 +113,10 @@ export interface ElementConfig {
   penetration?: boolean;
   breakArmor?: {
     multiplier: number;
-    bonusPerLevel: number;
     duration: number;
   };
+  armorPenetration?: { base: number; perLevel: number };
+  unarmoredDamageMultiplier?: number;
   burn?: {
     damagePerSecond: number;
     bonusPerLevel: number;
@@ -284,7 +288,8 @@ export const BASE_PLANTS_CONFIG: Record<PlantType, BasePlantConfig> = {
     damage: 250,
     fireRate: 0.36,
     projectileSpeed: 14,
-    description: '射程覆盖整张地图，伤害高但攻速极慢。',
+    armorPenetrationThreshold: 200,
+    description: '射程覆盖整张地图，伤害高但攻速极慢，穿甲临界值200。',
   },
   rocket: {
     id: 'rocket',
@@ -333,9 +338,9 @@ export const BASE_PLANTS_CONFIG: Record<PlantType, BasePlantConfig> = {
     name: '火爆辣椒',
     icon: '◇',
     cost: 200,
-    placementCooldown: 60,
+    placementCooldown: 40,
     range: 0,
-    damage: 700,
+    damage: 900,
     fireRate: 0,
     projectileSpeed: 0,
     elementAllowed: false,
@@ -469,25 +474,27 @@ export const BASE_PLANTS_CONFIG: Record<PlantType, BasePlantConfig> = {
     damage: 40,
     fireRate: 1,
     projectileSpeed: 10,
+    armorPenetrationThreshold: 500,
     breakArmorDuration: 1.5,
     targetPriority: 'armorFirst',
-    description: '优先攻击拥有护甲的怪物，命中后施加 1.5 秒破甲，使后续伤害直接攻击本体。',
+    description: '优先攻击拥有护甲的怪物，穿甲临界值500；命中施加1.5秒破甲，使子弹对护甲伤害变为1.5倍。',
   },
   siegeRamGrass: {
     id: 'siegeRamGrass',
     name: '破城锤草',
     icon: 'T',
-    cost: 180,
+    cost: 220,
     range: 3,
-    damage: 45,
+    damage: 36,
     fireRate: 0.6,
     projectileSpeed: 7,
+    armorPenetrationThreshold: 500,
     armorDamageMultiplier: 3,
     healthDamageMultiplier: 0.5,
     armorBreakKnockback: 0.5,
     targetPriority: 'activeArmorFirst',
     allowedElementTypes: ['fire', 'ice', 'wind'],
-    description: '优先攻击当前仍有护甲的怪物；对护甲造成3倍伤害，对本体造成0.5倍伤害，亲手击碎护甲时将目标击退0.5格；支持火、冰、风元素。',
+    description: '优先攻击当前仍有护甲的怪物，穿甲临界值500；对护甲造成3倍伤害，对本体造成0.5倍伤害，亲手击碎护甲时将目标击退0.5格；支持火、冰、风元素。',
   },
   electricFlower: {
     id: 'electricFlower',
@@ -508,20 +515,46 @@ export const BASE_PLANTS_CONFIG: Record<PlantType, BasePlantConfig> = {
     },
     description: '持续锁定射程内目标，每 0.4 秒造成一次伤害；首次为最高伤害 0.8%，之后每次提高 0.4%，目标离开射程后重置。',
   },
+  cactus: {
+    id: 'cactus',
+    name: '仙人掌',
+    icon: 'Y',
+    cost: 150,
+    range: 3.8,
+    damage: 30,
+    fireRate: 1.2,
+    projectileSpeed: 8,
+    attacksAir: true,
+    description: '射程内绝对优先攻击空中目标，没有空中目标时攻击地面目标；逐次伤害至生命归零，子弹附带的元素伤害与控制对空中目标同样生效。',
+  },
+  bubbleTree: {
+    id: 'bubbleTree',
+    name: '魔泡树',
+    icon: '♧',
+    cost: 200,
+    range: 8,
+    damage: 10,
+    fireRate: 0.5,
+    projectileSpeed: 8,
+    expandingWave: true,
+    allowedElementTypes: ['gold', 'fire', 'ice', 'wind'],
+    description: '射程内有地面怪物时，从自身发出每秒扩张8格的圆波。波前扫过地面怪物时每发伤害一次，到达射程边缘后消失。支持金、火、冰、风元素。',
+  },
 };
 
 export const ELEMENT_PLANT_CONFIG: Record<ElementType, ElementConfig> = {
   gold: {
     id: 'gold',
     name: '金元素',
-    description: '攻击命中后施加破甲，使后续伤害绕过护甲直接攻击本体。',
+    description: '攻速变为80%，增加穿甲临界值；命中施加10秒破甲，子弹对护甲伤害1.5倍；金元素子弹对无护甲目标伤害1.2倍。',
     cost: 100,
     color: '#fbbf24',
     bulletColor: '#f59e0b',
-    fireRatePenalty: 0.5,
+    fireRateMultiplier: 0.8,
+    armorPenetration: { base: 300, perLevel: 50 },
+    unarmoredDamageMultiplier: 1.2,
     breakArmor: {
       multiplier: 1.5,
-      bonusPerLevel: 0.1,
       duration: 10,
     },
   },
@@ -633,12 +666,20 @@ export function computePlantStats(base: BasePlantConfig, level: number, element?
   let fireRate = scaled.fireRate;
   const projectileSpeed = base.projectileSpeed;
   let penetration = !!base.penetration;
+  let armorPenetrationThreshold = Math.max(0, base.armorPenetrationThreshold ?? 0);
   let color = DEFAULT_PLANT_COLOR;
   let bulletColor = DEFAULT_BULLET_COLOR;
 
   if (element) {
     const elementCfg = ELEMENT_PLANT_CONFIG[element.type];
     if (elementCfg) {
+      if (elementCfg.armorPenetration) {
+        armorPenetrationThreshold += elementCfg.armorPenetration.base
+          + elementCfg.armorPenetration.perLevel * Math.max(0, element.level - 1);
+      }
+      if (base.channelAttack && element.type === 'gold' && elementCfg.fireRateMultiplier != null) {
+        fireRate = Number((fireRate * elementCfg.fireRateMultiplier).toFixed(2));
+      }
       if (!base.channelAttack) {
         if (elementCfg.fireRateMultiplier != null) {
           fireRate = Number((fireRate * elementCfg.fireRateMultiplier).toFixed(2));
@@ -658,7 +699,7 @@ export function computePlantStats(base: BasePlantConfig, level: number, element?
     }
   }
 
-  return { damage, range, fireRate, projectileSpeed, penetration, color, bulletColor };
+  return { damage, range, fireRate, projectileSpeed, penetration, armorPenetrationThreshold, color, bulletColor };
 }
 
 export function getPlantStatsForLevel(type: PlantType, level: number) {

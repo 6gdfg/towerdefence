@@ -82,10 +82,10 @@ export const MONSTER_BASE_STATS: Record<ShapeType, MonsterBaseStats> = {
   healer: { hp: 140, speed: 2.3, leakDamage: 1 },
   evilSniper: { hp: 260, speed: 2.0, leakDamage: 3 },
   rager: { hp: 180, speed: 2.4, leakDamage: 2 },
-  summoner: { hp: 250, speed: 2.2, leakDamage: 2 },
+  summoner: { hp: 200, armorHp: 60, speed: 2.2, leakDamage: 2 },
   igniter: { hp: 50, speed: 2.5, leakDamage: 1 },
   armored: { hp: 80, armorHp: 200, speed: 1.8, leakDamage: 2 },
-  iceShell: { hp: 280, speed: 2.5, leakDamage: 1 },
+  iceShell: { hp: 220, armorHp: 80, speed: 2.5, leakDamage: 1 },
   freezer: { hp: 50, speed: 2.5, leakDamage: 1 },
   taunter: { hp: 250, speed: 1.6, leakDamage: 2 },
   purifier: { hp: 80, speed: 1.5, leakDamage: 1 },
@@ -97,6 +97,7 @@ export const MONSTER_BASE_STATS: Record<ShapeType, MonsterBaseStats> = {
   armorRepairer: { hp: 120, speed: 1.8, leakDamage: 1 },
   tank: { hp: 10000, armorHp: 5000, speed: 0.1, leakDamage: 999 },
   jackInTheBox: { hp: 80, speed: 2.5, leakDamage: 1 },
+  goldFence: { hp: 20, armorHp: 500, speed: 2.5, leakDamage: 2 },
 };
 
 export const DIFFICULTY_CONFIG = {

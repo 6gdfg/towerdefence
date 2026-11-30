@@ -109,7 +109,7 @@ async function waitForPlay(page: any) {
 }
 
 test('2-7 EZ HD IN enter the result screen before a delayed settlement responds', options, async () => {
-  for (const difficulty of ['EZ', 'HD', 'IN']) {
+  for (const [difficulty, rewardExperience] of [['EZ', 5], ['HD', 10], ['IN', 15]] as const) {
     const { context, page, errors } = await openApp(1024, 768, false, true);
     let release: () => void = () => {};
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -119,7 +119,7 @@ test('2-7 EZ HD IN enter the result screen before a delayed settlement responds'
       if (request.method() !== 'POST' || request.postDataJSON().action !== 'setStar') return route.fallback();
       calls.push(request.postDataJSON());
       await gate;
-      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, star: calls[0].star, rewardCoins: 700, newRecord: true, chestTypes: ['common'] }) });
+      await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ ok: true, star: calls[0].star, rewardCoins: 700, rewardExperience, newRecord: true, chestTypes: ['common'] }) });
     });
     try {
       const card = levelCard(page, '2-7');
@@ -139,6 +139,8 @@ test('2-7 EZ HD IN enter the result screen before a delayed settlement responds'
       assert.ok(calls[0].runId.startsWith('campaign_'));
       release();
       await page.getByText('+700', { exact: true }).waitFor();
+      await page.locator('.reward-panel').getByText('经验', { exact: true }).waitFor();
+      await page.locator('.reward-panel').getByText(`+${rewardExperience}`, { exact: true }).waitFor();
       assert.equal(await page.getByRole('button', { name: '下一关', exact: true }).isEnabled(), true);
       assert.deepEqual(errors, []);
     } finally { release(); await context.close(); }

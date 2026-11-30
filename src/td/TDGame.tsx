@@ -13,13 +13,60 @@ import { useGameViewport } from './useGameViewport';
 import { useMobileMapView } from './useMobileMapView';
 import { enterGameFullscreen, exitGameFullscreen, getGameFullscreenElement, isAppleTouchDevice, isStandaloneWindow } from './gameFullscreen';
 import TowerRange from './TowerRange';
+import EnemyInspection from './EnemyInspection';
+import { useCardDrag, type PlacementItem } from './useCardDrag';
 
 function worldToPx(p: Position) { return { left: p.x * CELL_SIZE, top: p.y * CELL_SIZE }; }
 
 const ENEMY_SHAPE_SIZE = 22;
 const SUN_COLLECT_ANIMATION_SEC = 0.55;
 const SUN_COLLECT_TARGET: Position = { x: 1.1, y: 1.1 };
-const BOSS_HEALTH_MIN_SPACE = 52;
+const BOSS_HEALTH_MIN_SPACE = 64;
+
+function clientToWorld(svg: SVGSVGElement | null, x: number, y: number): Position | null {
+  if (!svg) return null;
+  const rect = svg.getBoundingClientRect();
+  if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+  const matrix = svg.getScreenCTM();
+  if (!matrix) return null;
+  const point = svg.createSVGPoint();
+  point.x = x;
+  point.y = y;
+  const world = point.matrixTransform(matrix.inverse());
+  return { x: world.x / CELL_SIZE, y: world.y / CELL_SIZE };
+}
+
+function placementTarget(item: PlacementItem, point: Position | null) {
+  const state = useTDStore.getState();
+  if (!point || point.x < 0 || point.y < 0 || point.x > state.mapWidth || point.y > state.mapHeight) return null;
+  let cell: Position | null = null;
+  let distance = 1;
+  for (const grid of state.plantGrid) {
+    const d = Math.hypot(grid.x - point.x, grid.y - point.y);
+    if (d < distance) { distance = d; cell = grid; }
+  }
+  if (!cell) return { cell: point, valid: false };
+  const fromConveyor = item.conveyorIndex != null;
+  if (fromConveyor && (getAtBaseModeType(state.atModeConfig) !== 'conveyor'
+    || state.conveyorQueue[item.conveyorIndex!] !== item.conveyorItem)) return { cell, valid: false };
+  const target = state.towers.find(tower => Math.hypot(tower.pos.x - cell!.x, tower.pos.y - cell!.y) <= 0.75);
+  let valid = false;
+  if (item.kind === 'plant') {
+    const config = getPlantRuntimeConfig(item.id, state.labOverrides);
+    valid = !!config && state.availablePlants.includes(item.id)
+      && (fromConveyor || (state.gold >= config.cost && (state.plantCooldowns[item.id] ?? 0) <= state.gameTime))
+      && (config.overlayType ? !!target && !state.plantCovers.some(cover => cover.towerId === target.id) : state.canPlaceTower(cell));
+  } else {
+    const config = ELEMENT_PLANT_CONFIG[item.id];
+    const targetConfig = target ? getPlantRuntimeConfig(target.type, state.labOverrides) : null;
+    valid = state.availableElements.includes(item.id) && (fromConveyor || state.gold >= config.cost)
+      && (target ? targetConfig?.elementAllowed !== false
+        && (!targetConfig?.allowedElementTypes || targetConfig.allowedElementTypes.includes(item.id))
+        && (!target.element || target.element.type === item.id)
+        : (state.elementCooldowns[item.id] ?? 0) <= state.gameTime);
+  }
+  return { cell, valid };
+}
 
 function SunIcon({ size = 24 }: { size?: number }) {
   return (
@@ -50,11 +97,12 @@ type TDGameProps = {
 };
 
 export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, onTutorialSkip, difficultyLabel, suspended = false }: TDGameProps = {}) {
-  const { gold, lives, enemies, towers, plantCovers, projectiles, singleUseCasts, windWalls, damagePopups, sunPickups, elementCooldowns, plantCooldowns, paths, mapWidth, mapHeight, roadWidthCells, plantGrid, activeMapId, activeMapName, waves, isWaveActive, waveIndex, running, startWave, placeTower, placeTowerFromConveyor, applyElement, applyElementFromConveyor, canPlaceTower, removeTower, collectSun, autoCollectSun, setAutoCollectSun, update, togglePause, gameTime, availablePlants, availableElements, manualFireTower, mode, lifeBonusPerWave, labOverrides, atModeConfig, conveyorQueue, hammerLevel, hammerBaseDamage, hitEnemyWithHammer, upgradeHammer } = useTDStore();
+  const { gold, lives, enemies, towers, plantCovers, projectiles, singleUseCasts, windWalls, damagePopups, sunPickups, elementCooldowns, plantCooldowns, paths, mapWidth, mapHeight, roadWidthCells, plantGrid, activeMapId, activeMapName, waves, isWaveActive, waveIndex, running, startWave, removeTower, collectSun, autoCollectSun, setAutoCollectSun, update, togglePause, gameTime, availablePlants, availableElements, manualFireTower, mode, lifeBonusPerWave, labOverrides, atModeConfig, conveyorQueue, hammerLevel, hammerBaseDamage, hitEnemyWithHammer, upgradeHammer } = useTDStore();
   const [selectedPlant, setSelectedPlant] = useState<PlantType | null>(null);
   const [selectedElement, setSelectedElement] = useState<ElementType | null>(null);
   const [selectedConveyorIndex, setSelectedConveyorIndex] = useState<number | null>(null);
   const [shovelActive, setShovelActive] = useState(false);
+  const [inspection, setInspection] = useState<{ id: string } | null>(null);
   const viewport = useGameViewport();
   const isPhone = viewport.isPhone;
   const isMobile = isPhone || viewport.isCompact;
@@ -81,9 +129,6 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const hammerDamage = getHammerDamage(hammerBaseDamage, hammerLevel);
   const hammerUpgradeCost = getHammerUpgradeCost(hammerLevel);
   const selectedConveyorItem = selectedConveyorIndex == null ? null : conveyorQueue[selectedConveyorIndex] ?? null;
-  const selectedConveyorPlantInfo = selectedConveyorItem?.kind === 'plant'
-    ? getPlantRuntimeConfig(selectedConveyorItem.id, labOverrides)
-    : null;
   const selectedConveyorElementRemaining = selectedConveyorItem?.kind === 'element'
     ? Math.max(0, (elementCooldowns?.[selectedConveyorItem.id] ?? 0) - gameTime)
     : 0;
@@ -95,7 +140,6 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const selectedPlantRemaining = selectedPlant ? Math.max(0, (plantCooldowns?.[selectedPlant] ?? 0) - gameTime) : 0;
   const waveNumberDisplay = Math.max(mode === 'endless' ? 1 : 0, waveIndex + (isWaveActive ? 1 : 0));
   const wonLevel = hasWonLevel({ mode, lives, isWaveActive, waveIndex, waves });
-  const hasBossWaves = mode === 'endless' || waves.some(wave => wave.groups.some(group => group.isBoss));
   const isFiniteMode = mode === 'campaign' || mode === 'at' || mode === 'random' || mode === 'lab';
   const atModeVariantLabel = atModeConfig
     ? `${isPhantomAtMode(atModeConfig) ? '神出鬼没 · ' : ''}${({ normal: '普通', conveyor: '传送带', lastStand: '孤注一掷', flexible: '灵活多变', whackAMole: '打地鼠' } as const)[atBaseModeType]}`
@@ -236,7 +280,7 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const mobileMapView = useMobileMapView(svgRef, isPhone, baseMapWidth, baseMapHeight);
   const mapAspect = baseMapHeight > 0 ? baseMapWidth / baseMapHeight : 1;
   const availableStageWidth = Math.max(0, stageSize.width - 12);
-  const bossHealthSpace = hasBossWaves ? (isPhone ? 32 : BOSS_HEALTH_MIN_SPACE) : 0;
+  const bossHealthSpace = isPhone ? 36 : BOSS_HEALTH_MIN_SPACE;
   const availableStageHeight = Math.max(0, stageSize.height - 12 - bossHealthSpace);
   const fittedMapWidth = availableStageWidth > 0 && availableStageHeight > 0
     ? Math.min(availableStageWidth, availableStageHeight * mapAspect)
@@ -244,6 +288,35 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const fittedMapHeight = fittedMapWidth > 0 ? fittedMapWidth / mapAspect : 0;
   const aboveMapSpace = (stageSize.height - fittedMapHeight + bossHealthSpace) / 2;
   const bossHealthAreaHeight = Math.max(0, Math.min(isPhone ? 32 : 112, aboveMapSpace - 12));
+  // Combat copies path arrays each frame; only real layout changes cancel interactions.
+  const mapLayoutKey = `${activeMapId}:${mapWidth}:${mapHeight}:${roadWidthCells}:${JSON.stringify(paths)}`;
+  const inspectedEnemy = inspection ? enemies.find(enemy => enemy.id === inspection.id && enemy.hp > 0 && !enemy.isBoss) : undefined;
+
+  useEffect(() => {
+    if (!inspection) return;
+    const timeout = window.setTimeout(() => setInspection(null), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [inspection]);
+  useEffect(() => { if (!inspectedEnemy) setInspection(null); }, [inspectedEnemy?.id]);
+  useEffect(() => { setInspection(null); }, [mapLayoutKey]);
+
+  const clearSelection = () => {
+    setSelectedPlant(null);
+    setSelectedElement(null);
+    setSelectedConveyorIndex(null);
+    setShovelActive(false);
+  };
+  useEffect(() => {
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setSelectedPlant(null);
+      setSelectedElement(null);
+      setSelectedConveyorIndex(null);
+      setShovelActive(false);
+    };
+    window.addEventListener('keydown', cancel);
+    return () => window.removeEventListener('keydown', cancel);
+  }, []);
 
   useEffect(() => {
     let last = Date.now();
@@ -271,65 +344,44 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
     }
   }, [lives, onLose]);
 
-  const handlePlace = (e: React.MouseEvent) => {
-    if (shovelActive) return;
-    if (!selectedPlant && !selectedElement && !selectedConveyorItem) return;
-    const svg = svgRef.current;
-    if (!svg) return;
+  const placeItemAt = (item: PlacementItem, x: number, y: number) => {
+    const state = useTDStore.getState();
+    if (interactionBlocked || state.lives <= 0 || hasWonLevel(state)) return;
+    const point = clientToWorld(svgRef.current, x, y);
+    if (!point) return;
+    const sun = [...state.sunPickups].reverse().find(pickup => !pickup.collecting
+      && Math.hypot(pickup.pos.x - point.x, pickup.pos.y - point.y) <= 0.95 * 0.58);
+    if (sun) { state.collectSun(sun.id); return; }
+    const target = placementTarget(item, point);
+    if (!target?.valid) return;
+    if (item.conveyorIndex != null) {
+      if (item.kind === 'plant') state.placeTowerFromConveyor(item.conveyorIndex, target.cell);
+      else state.applyElementFromConveyor(item.conveyorIndex, target.cell);
+      if (useTDStore.getState().conveyorQueue.length < state.conveyorQueue.length) setSelectedConveyorIndex(null);
+    } else if (item.kind === 'plant') state.placeTower(item.id, target.cell);
+    else state.applyElement(item.id, target.cell);
+  };
+  const cardDrag = useCardDrag({
+    blocked: interactionBlocked || lives <= 0 || wonLevel,
+    mapKey: mapLayoutKey,
+    onStart: clearSelection,
+    onDrop: placeItemAt,
+  });
+  const dragPoint = cardDrag.drag ? clientToWorld(svgRef.current, cardDrag.drag.x, cardDrag.drag.y) : null;
+  const dragTarget = cardDrag.drag ? placementTarget(cardDrag.drag.item, dragPoint) : null;
+  const canInspect = !interactionBlocked && !isWhackAMoleMode && !cardDrag.drag;
 
-    const pt = svg.createSVGPoint();
-    pt.x = e.clientX;
-    pt.y = e.clientY;
-
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return;
-    const svgP = pt.matrixTransform(matrix.inverse());
-
-    const clickX = svgP.x / CELL_SIZE;
-    const clickY = svgP.y / CELL_SIZE;
-    if (clickX < 0 || clickX > mapWidth || clickY < 0 || clickY > mapHeight) return;
-
-    let nearestGrid = null as Position | null;
-    let minDist = Infinity;
-    for (const g of plantGrid) {
-      const dist = Math.hypot(g.x - clickX, g.y - clickY);
-      if (dist < minDist) {
-        minDist = dist;
-        nearestGrid = g;
-      }
-    }
-
-    if (nearestGrid && minDist < 1.0) {
-      if (selectedConveyorItem && selectedConveyorIndex != null) {
-        if (selectedConveyorItem.kind === 'plant') {
-          const overlayTarget = selectedConveyorPlantInfo?.overlayType
-            ? towers.find(tower => Math.hypot(tower.pos.x - nearestGrid.x, tower.pos.y - nearestGrid.y) <= 0.75)
-            : null;
-          const canPlaceOverlay = Boolean(overlayTarget && !plantCovers.some(cover => cover.towerId === overlayTarget.id));
-          if (canPlaceOverlay || (!selectedConveyorPlantInfo?.overlayType && canPlaceTower(nearestGrid))) {
-            placeTowerFromConveyor(selectedConveyorIndex, nearestGrid);
-            setSelectedConveyorIndex(null);
-          }
-        } else {
-          const targetTower = towers.some(tower => Math.hypot(tower.pos.x - nearestGrid.x, tower.pos.y - nearestGrid.y) <= 0.75);
-          const cooldownReadyAt = elementCooldowns?.[selectedConveyorItem.id] ?? 0;
-          const canUseElement = targetTower || cooldownReadyAt <= gameTime;
-          applyElementFromConveyor(selectedConveyorIndex, nearestGrid);
-          if (canUseElement) {
-            setSelectedConveyorIndex(null);
-          }
-        }
-      } else if (selectedPlant) {
-        if (selectedPlantInfo?.overlayType || canPlaceTower(nearestGrid)) {
-          placeTower(selectedPlant, nearestGrid);
-        }
-      } else if (selectedElement) {
-        applyElement(selectedElement, nearestGrid);
-      }
-    }
+  const handlePlace = (event: React.MouseEvent) => {
+    if (shovelActive || cardDrag.drag) return;
+    const item: PlacementItem | null = selectedConveyorItem && selectedConveyorIndex != null
+      ? { ...selectedConveyorItem, conveyorIndex: selectedConveyorIndex, conveyorItem: selectedConveyorItem }
+      : selectedPlant ? { kind: 'plant', id: selectedPlant }
+        : selectedElement ? { kind: 'element', id: selectedElement } : null;
+    if (item) placeItemAt(item, event.clientX, event.clientY);
   };
 
   const handleTowerClick = (tower: typeof towers[number], e: React.MouseEvent) => {
+    if (interactionBlocked || cardDrag.drag) return;
     if (shovelActive) {
       e.stopPropagation();
       removeTower(tower.id);
@@ -344,9 +396,11 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   };
 
   const handleEnemyClick = (enemyId: string, event: React.MouseEvent<SVGGElement>) => {
-    if (!isWhackAMoleMode) return;
+    if (interactionBlocked) return;
+    if (!isWhackAMoleMode && !canInspect) return;
     event.stopPropagation();
-    hitEnemyWithHammer(enemyId);
+    if (isWhackAMoleMode) hitEnemyWithHammer(enemyId);
+    else setInspection({ id: enemyId });
   };
 
   const handleExit = () => {
@@ -415,7 +469,8 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
 
 
   return (
-    <div ref={gameShellRef} className={`game-shell${isPhone ? ' game-phone' : ''}`}>
+    <div ref={gameShellRef} className={`game-shell${isPhone ? ' game-phone' : ''}`}
+      onPointerDownCapture={cardDrag.onPointerDownCapture} onClickCapture={cardDrag.onClickCapture}>
       {fullscreenHelp && (
         <dialog ref={fullscreenDialogRef} className="game-fullscreen-dialog" aria-labelledby="game-fullscreen-title" onCancel={event => { event.preventDefault(); setFullscreenHelp(null); }}>
           <header>
@@ -610,6 +665,10 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
                         className="game-choice-card"
                         aria-label={name}
                         aria-pressed={active}
+                        onPointerDown={event => cardDrag.onPointerDown(event, { ...item, conveyorIndex: index, conveyorItem: item })}
+                        onLostPointerCapture={cardDrag.onLostPointerCapture}
+                        onDragStart={event => event.preventDefault()}
+                        onContextMenu={event => event.preventDefault()}
                         onClick={() => {
                           setSelectedConveyorIndex(active ? null : index);
                           setSelectedPlant(null);
@@ -685,9 +744,13 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
                       className="game-choice-card"
                       aria-label={`${cfg.name}，${cfg.cost}阳光`}
                       aria-pressed={active}
-                      disabled={onCooldown}
+                      disabled={onCooldown && !active}
+                      onPointerDown={event => { if (!onCooldown) cardDrag.onPointerDown(event, { kind: 'plant', id: cfg.id }); }}
+                      onLostPointerCapture={cardDrag.onLostPointerCapture}
+                      onDragStart={event => event.preventDefault()}
+                      onContextMenu={event => event.preventDefault()}
                       onClick={() => {
-                        if (onCooldown) return;
+                        if (onCooldown && !active) return;
                         setSelectedPlant(active ? null : cfg.id);
                         setSelectedElement(null);
                         setShovelActive(false);
@@ -780,6 +843,10 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
                       aria-label={`${cfg.name}，${cfg.cost}阳光`}
                       aria-pressed={active}
                       onClick={handleSelect}
+                      onPointerDown={event => cardDrag.onPointerDown(event, { kind: 'element', id: cfg.id })}
+                      onLostPointerCapture={cardDrag.onLostPointerCapture}
+                      onDragStart={event => event.preventDefault()}
+                      onContextMenu={event => event.preventDefault()}
                       style={{
                         display:'flex',
                         alignItems:'center',
@@ -866,18 +933,21 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
           className="game-map-stage"
           style={{ paddingTop: 6 + bossHealthSpace }}
         >
-        <BossHealthBars
-          enemies={enemies}
-          compact={isPhone}
-          availableHeight={bossHealthAreaHeight}
-          style={{
-            width: fittedMapWidth > 0 ? fittedMapWidth : '100%',
-            height: bossHealthAreaHeight,
-          }}
-        />
+        <div className="game-health-band" style={{ width: fittedMapWidth > 0 ? fittedMapWidth : '100%', height: bossHealthAreaHeight }}>
+          <div className="game-boss-slot">
+            {(!isPhone || !inspectedEnemy) && <BossHealthBars
+              enemies={enemies}
+              compact={isPhone}
+              availableHeight={bossHealthAreaHeight}
+              style={{ width: '100%', height: bossHealthAreaHeight }}
+            />}
+          </div>
+          {inspectedEnemy && <EnemyInspection key={inspectedEnemy.id} enemy={inspectedEnemy} />}
+        </div>
         <svg
           ref={svgRef}
           onClick={handlePlace}
+          onContextMenu={event => { event.preventDefault(); clearSelection(); }}
           className="game-map-svg"
           style={{
             width: fittedMapWidth > 0 ? fittedMapWidth : undefined,
@@ -1212,7 +1282,7 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
               : themeColor === '#16a34a'
                 ? `rgba(22,163,74,${alpha})`
                 : defaultEnemyColor;
-            let enemyColor = armorHp > 0 ? `rgba(217,119,6,${alpha})` : themedEnemyColor;
+            let enemyColor = armorHp > 0 || e.shape === 'goldFence' ? `rgba(217,119,6,${alpha})` : themedEnemyColor;
             if (e.burnUntil && typeof e.burnUntil === 'number' && gameTime < e.burnUntil) {
               enemyColor = `rgba(220,38,38,${alpha})`; // 红色
             } else if (e.armorBreakUntil && typeof e.armorBreakUntil === 'number' && gameTime < e.armorBreakUntil) {
@@ -1222,6 +1292,7 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
             } else if (e.slowUntil && typeof e.slowUntil === 'number' && gameTime < e.slowUntil) {
               enemyColor = `rgba(37,99,235,${alpha})`;
             }
+            if (e.elementHitTint && gameTime < e.elementHitTint.until) enemyColor = e.elementHitTint.color;
             // Boss appearance is deliberately independent from level-scaled HP.
             // Otherwise high-level bosses create an invalidly large SVG and disappear.
             const shapeSize = e.isBoss ? 48 : ENEMY_SHAPE_SIZE;
@@ -1234,6 +1305,8 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
               switch (e.shape) {
                 case 'tank':
                   return <MonsterIcon type="tank" color={enemyColor} size={shapeSize} />;
+                case 'goldFence':
+                  return <MonsterIcon type="goldFence" color={enemyColor} size={shapeSize} />;
                 case 'jackInTheBox':
                   return <MonsterIcon type="jackInTheBox" color={enemyColor} size={shapeSize} />;
                 case 'triangle':
@@ -1389,9 +1462,9 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
               <g
                 key={e.id}
                 data-enemy-id={e.id}
-                pointerEvents={isWhackAMoleMode ? 'all' : 'none'}
-                onClick={isWhackAMoleMode ? event => handleEnemyClick(e.id, event) : undefined}
-                style={{ cursor: isWhackAMoleMode ? 'crosshair' : 'default' }}
+                pointerEvents={isWhackAMoleMode || (canInspect && !e.isBoss) ? 'all' : 'none'}
+                onClick={event => handleEnemyClick(e.id, event)}
+                style={{ cursor: isWhackAMoleMode ? 'crosshair' : canInspect && !e.isBoss ? 'pointer' : 'default' }}
               >
                 {jackWarning && (
                   <circle className="jack-explosion-warning" cx={left} cy={top} r={2 * CELL_SIZE}
@@ -1399,7 +1472,7 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
                     style={{ animationPlayState: !running || gameTime < (e.freezeUntil ?? 0) ? 'paused' : 'running' }}
                     strokeDasharray="4 4" pointerEvents="none" />
                 )}
-                {isWhackAMoleMode && (
+                {(isWhackAMoleMode || (canInspect && !e.isBoss)) && (
                   <circle cx={left} cy={top} r={shapeSize * 0.7} fill="transparent" />
                 )}
                 {e.specialType === 'charityAmbassador' && (
@@ -1435,6 +1508,7 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
           })}
  
           {projectiles.map(p => {
+            if (p.expandingWave) return null;
             const borderColor = p.color || DEFAULT_BULLET_COLOR;
             const textColor = borderColor;
             const sourceTower = towers.find(t => t.id === p.sourceTowerId);
@@ -1471,6 +1545,14 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
             );
           })}
 
+          {cardDrag.drag && dragTarget && (
+            <g className="game-placement-preview" pointerEvents="none" data-valid={dragTarget.valid}>
+              <rect x={(dragTarget.cell.x - 0.5) * CELL_SIZE} y={(dragTarget.cell.y - 0.5) * CELL_SIZE}
+                width={CELL_SIZE} height={CELL_SIZE} rx={3}
+                fill={dragTarget.valid ? 'rgba(5,150,105,0.15)' : 'rgba(220,38,38,0.15)'}
+                stroke={dragTarget.valid ? '#059669' : '#dc2626'} strokeWidth={2} />
+            </g>
+          )}
           {sunPickups.map(sun => {
             const pos = getSunDisplayPos(sun);
             const { left, top } = worldToPx(pos);
@@ -1487,7 +1569,7 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
                 opacity={opacity}
                 onClick={(event) => {
                   event.stopPropagation();
-                  collectSun(sun.id);
+                  if (!interactionBlocked) collectSun(sun.id);
                 }}
                 style={{ cursor: sun.collecting ? 'default' : 'pointer', pointerEvents: sun.collecting ? 'none' : 'auto' }}
               >
@@ -1543,6 +1625,14 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
         <div style={{ padding:'12px 18px', color:'#059669', flexShrink:0, fontWeight:700 }}>全部波次完成！🎉</div>
       )}
       </div>
+      {cardDrag.drag && (
+        <div className="game-card-drag" aria-hidden="true"
+          data-valid={dragTarget?.valid ?? false} style={{ left: cardDrag.drag.x, top: cardDrag.drag.y }}>
+          {cardDrag.drag.item.kind === 'plant'
+            ? <PlantIcon type={cardDrag.drag.item.id} size={32} color="#374151" />
+            : <ElementIcon element={cardDrag.drag.item.id} size={32} color={ELEMENT_PLANT_CONFIG[cardDrag.drag.item.id].color} />}
+        </div>
+      )}
     </div>
   );
 }

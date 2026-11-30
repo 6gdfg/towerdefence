@@ -144,12 +144,11 @@ Content-Type: application/json
 
 ## 三、未实测但建议一并核查（同类设计风险）
 
-1. **`/api/tasks`**：`completeDailyPractice(correct:true)`、`claim(taskId)` 由客户端触发，若服务端不校验练习正确率/任务完成条件，可白拿奖励。
+1. **`/api/tasks`**：`claim(taskId)` 由客户端触发，服务端需校验任务完成条件。
 2. **`/api/garden`**：`plant / harvest / harvestAll / unlockPlot / upgrade` 的生长时间和收获量若由客户端决定，可秒收/无限收。
-3. **`/api/study`**：学习进度 `POST {progress}` 直接保存，若与奖励挂钩可伪造。
-4. **`/api/level-submissions` 的 `submit`**：客户端提交自定义关卡，有每日次数（返回 `remainingToday` 是好的）；注意审核通过奖励的幂等与内容过滤。
-5. **越权（IDOR）**：`chestId / submissionId / levelId` 是否都绑定当前玩家？我未测试跨账号，建议统一检查。
-6. **`/api/progress {"action":"deleteAccount","confirm":true}`**：高危破坏性接口，建议加二次确认/冷却/服务端验证。
+3. **`/api/level-submissions` 的 `submit`**：客户端提交自定义关卡，有每日次数（返回 `remainingToday` 是好的）；注意审核通过奖励的幂等与内容过滤。
+4. **越权（IDOR）**：`chestId / submissionId / levelId` 是否都绑定当前玩家？我未测试跨账号，建议统一检查。
+5. **`/api/progress {"action":"deleteAccount","confirm":true}`**：高危破坏性接口，建议加二次确认/冷却/服务端验证。
 
 ---
 

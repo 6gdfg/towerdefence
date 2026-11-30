@@ -257,6 +257,8 @@ test('all companion pages, selectors and laboratory code surfaces inherit the gl
   page.on('pageerror', (error: Error) => errors.push(error.message));
   try {
     await page.addInitScript(() => {
+      localStorage.setItem('tower-defence-study-progress-v1', '{}');
+      localStorage.setItem('td_practice_run:font-test', '{}');
       if (['/tasks', '/shop'].includes(window.location.pathname)) {
         localStorage.setItem('td_token', 'font-test-token');
         localStorage.setItem('td_username', 'font-test');
@@ -268,15 +270,19 @@ test('all companion pages, selectors and laboratory code surfaces inherit the gl
       const pathname = new URL(route.request().url()).pathname;
       const wallet = { coins: 10000, diamonds: 5, experience: 100 };
       const body = pathname === '/api/tasks'
-        ? { daily: [], weekly: [], dailyPracticeRuns: 0, wallet }
+        ? { daily: [], weekly: [], wallet }
         : pathname === '/api/shop'
           ? { ...wallet, dayKey: '2026-11-25', refreshAt: '2099-01-01T16:00:00.000Z', products: [] }
           : wallet;
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
     });
-    for (const path of ['/study', '/tasks', '/garden', '/shop']) {
+    for (const path of ['/tasks', '/garden', '/shop']) {
       await page.goto(`${baseUrl}${path}`);
       await page.locator('h1').first().waitFor();
+      assert.deepEqual(await page.evaluate(() => [
+        localStorage.getItem('tower-defence-study-progress-v1'),
+        localStorage.getItem('td_practice_run:font-test'),
+      ]), [null, null]);
       await page.evaluate(() => document.fonts.ready);
       const mismatches = await page.locator('body, h1, button, input, select, textarea, code, pre, table').evaluateAll((elements: HTMLElement[]) =>
         elements.filter(element => !getComputedStyle(element).fontFamily.includes('Tower Defence')).map(element => element.tagName));

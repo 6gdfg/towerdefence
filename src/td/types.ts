@@ -1,6 +1,6 @@
 import { Position } from '../types/game';
 
-export type ShapeType = 'circle' | 'triangle' | 'square' | 'healer' | 'evilSniper' | 'rager' | 'summoner' | 'igniter' | 'armored' | 'iceShell' | 'freezer' | 'taunter' | 'purifier' | 'angryWriter' | 'bunker' | 'windShield' | 'windEye' | 'balloonSoldier' | 'armorRepairer' | 'tank' | 'jackInTheBox';
+export type ShapeType = 'circle' | 'triangle' | 'square' | 'healer' | 'evilSniper' | 'rager' | 'summoner' | 'igniter' | 'armored' | 'iceShell' | 'freezer' | 'taunter' | 'purifier' | 'angryWriter' | 'bunker' | 'windShield' | 'windEye' | 'balloonSoldier' | 'armorRepairer' | 'tank' | 'jackInTheBox' | 'goldFence';
 
 export interface Enemy {
   id: string;
@@ -25,7 +25,7 @@ export interface Enemy {
   slowUntil?: number; // gameTime
   freezeUntil?: number; // gameTime
   armorBreakUntil?: number;
-  armorBreakDamageMultiplier?: number;
+  elementHitTint?: { color: string; until: number };
   burnDamagePerSec?: number;
   burnUntil?: number;
   burnAccumulator?: number;
@@ -49,7 +49,7 @@ export interface Enemy {
   };
 }
 
-export type PlantType = 'sunflower' | 'bottleGrass' | 'doubleBottleGrass' | 'flameBottleGrass' | 'puffShroom' | 'fourLeafClover' | 'boomerangLeaf' | 'pentagram' | 'pumpkinHead' | 'machineGun' | 'sniper' | 'rocket' | 'sunlightFlower' | 'hotPepper' | 'cycloneShroom' | 'windSailGrass' | 'windWallGrass' | 'magnetNeedle' | 'siegeRamGrass' | 'frostBlastShroom' | 'electricFlower' | 'holyFlower' | 'antiAirTree' | 'dandelion';
+export type PlantType = 'sunflower' | 'bottleGrass' | 'doubleBottleGrass' | 'flameBottleGrass' | 'puffShroom' | 'fourLeafClover' | 'boomerangLeaf' | 'pentagram' | 'pumpkinHead' | 'machineGun' | 'sniper' | 'rocket' | 'sunlightFlower' | 'hotPepper' | 'cycloneShroom' | 'windSailGrass' | 'windWallGrass' | 'magnetNeedle' | 'siegeRamGrass' | 'frostBlastShroom' | 'electricFlower' | 'holyFlower' | 'antiAirTree' | 'dandelion' | 'cactus' | 'bubbleTree';
 export type ElementType = 'gold' | 'fire' | 'electric' | 'ice' | 'wind' | 'light';
 export type TowerLevelKey = PlantType | `element:${ElementType}`;
 export type TowerLevelMap = Partial<Record<TowerLevelKey, number>>;
@@ -121,6 +121,7 @@ export interface Tower {
   slowDuration?: number;
   projectileSpeed?: number;
   penetration?: boolean;
+  armorPenetrationThreshold?: number;
   color?: string;
   bulletColor?: string;
   incomeInterval?: number;
@@ -158,7 +159,8 @@ export interface Projectile {
   sourceTowerId?: string;
   elementType?: ElementType;
   breakArmorDuration?: number;
-  breakArmorDamageMultiplier?: number;
+  armorPenetrationThreshold?: number;
+  unarmoredDamageMultiplier?: number;
   armorDamageMultiplier?: number;
   healthDamageMultiplier?: number;
   armorBreakKnockback?: number;
@@ -175,6 +177,7 @@ export interface Projectile {
   returning?: boolean;
   origin?: Position;
   returnRange?: number;
+  expandingWave?: { startedAt: number; maxRadius: number; hitIds: ReadonlySet<string> };
 }
 
 export interface ElementCast {

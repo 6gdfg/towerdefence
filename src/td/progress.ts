@@ -16,6 +16,7 @@ export type SetStarResult = {
   ok: boolean;
   star: number;
   rewardCoins: number;
+  rewardExperience?: number;
   chestId?: string | null;
   chestType?: string | null;
   chestTypes?: string[];

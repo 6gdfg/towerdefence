@@ -53,7 +53,7 @@ export type GardenPayload = {
 };
 
 const DEV_GARDEN_KEY = 'td-garden-dev-preview-v1';
-const DEV_PLANTS = ['sunflower', 'bottleGrass', 'doubleBottleGrass', 'flameBottleGrass', 'puffShroom', 'fourLeafClover', 'boomerangLeaf', 'pentagram', 'machineGun', 'sniper', 'rocket', 'sunlightFlower', 'holyFlower', 'hotPepper', 'frostBlastShroom', 'cycloneShroom', 'windSailGrass', 'windWallGrass', 'antiAirTree', 'magnetNeedle', 'siegeRamGrass', 'electricFlower', 'dandelion'];
+const DEV_PLANTS = ['sunflower', 'bottleGrass', 'doubleBottleGrass', 'flameBottleGrass', 'puffShroom', 'fourLeafClover', 'boomerangLeaf', 'pentagram', 'machineGun', 'sniper', 'rocket', 'sunlightFlower', 'holyFlower', 'hotPepper', 'frostBlastShroom', 'cycloneShroom', 'windSailGrass', 'windWallGrass', 'antiAirTree', 'magnetNeedle', 'siegeRamGrass', 'electricFlower', 'dandelion', 'cactus', 'bubbleTree'];
 
 export function isGardenDevPreview() {
   return import.meta.env.DEV && !getToken();

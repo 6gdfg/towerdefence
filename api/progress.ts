@@ -138,7 +138,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           tx`DELETE FROM player_notifications WHERE player_id=${pid}`,
           tx`DELETE FROM garden_plots WHERE player_id=${pid}`,
           tx`DELETE FROM player_garden WHERE player_id=${pid}`,
-          tx`DELETE FROM player_study_progress WHERE player_id=${pid}`,
           tx`DELETE FROM player_task_progress WHERE player_id=${pid}`,
           tx`DELETE FROM chests WHERE player_id=${pid}`,
           tx`DELETE FROM shop_purchases WHERE player_id=${pid}`,

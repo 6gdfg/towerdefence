@@ -104,6 +104,7 @@ function ensureTowerStats(tower: Tower, labOverrides?: LabOverrides | null) {
   tower.fireRate = stats.fireRate;
   tower.projectileSpeed = stats.projectileSpeed;
   tower.penetration = stats.penetration;
+  tower.armorPenetrationThreshold = stats.armorPenetrationThreshold;
   tower.color = stats.color;
   tower.bulletColor = stats.bulletColor;
   tower.incomeInterval = base.incomeInterval;
@@ -230,11 +231,11 @@ function getWindPressureTowerFireRateMultiplier(tower: Tower, enemies: Enemy[], 
   )) ? WIND_EYE_TOWER_FIRE_RATE_MULTIPLIER : 1;
 }
 
-function createProjectileForTower(tower: Tower, target: Pick<Enemy, 'id' | 'pos'>, labOverrides?: LabOverrides | null, launchOffset = 0): Projectile | null {
+function createProjectileForTower(tower: Tower, target: Pick<Enemy, 'id' | 'pos'> | null, labOverrides?: LabOverrides | null, launchOffset = 0): Projectile | null {
   if (tower.damage <= 0) return null;
   const baseConfig = getPlantRuntimeConfig(tower.type, labOverrides);
-  const dx = target.pos.x - tower.pos.x;
-  const dy = target.pos.y - tower.pos.y;
+  const dx = target ? target.pos.x - tower.pos.x : 0;
+  const dy = target ? target.pos.y - tower.pos.y : 0;
   const len = Math.hypot(dx, dy) || 1;
   const direction = { x: dx / len, y: dy / len };
   const perpendicular = { x: -direction.y, y: direction.x };
@@ -247,6 +248,7 @@ function createProjectileForTower(tower: Tower, target: Pick<Enemy, 'id' | 'pos'
     targetId: null,
     speed: tower.projectileSpeed || baseConfig?.projectileSpeed || 8,
     damage: tower.damage,
+    armorPenetrationThreshold: tower.armorPenetrationThreshold ?? baseConfig?.armorPenetrationThreshold ?? 0,
     from: tower.type,
     color: tower.bulletColor || DEFAULT_BULLET_COLOR,
     sourceTowerId: tower.id,
@@ -285,7 +287,7 @@ function createProjectileForTower(tower: Tower, target: Pick<Enemy, 'id' | 'pos'
   if (projectile.piercing) {
     // Piercing projectiles don't have a target
   } else {
-    projectile.targetId = target.id;
+    projectile.targetId = target?.id ?? null;
   }
 
   const randomElement = baseConfig?.randomElementShot;
@@ -307,9 +309,9 @@ function createProjectileForTower(tower: Tower, target: Pick<Enemy, 'id' | 'pos'
         projectile.damage = Number((projectile.damage * (elementCfg.damageMultiplier ?? 1)).toFixed(2));
       }
       if (elementCfg.breakArmor) {
-        projectile.breakArmorDamageMultiplier = elementCfg.breakArmor.multiplier + elementCfg.breakArmor.bonusPerLevel * (elementState.level - 1);
         projectile.breakArmorDuration = elementCfg.breakArmor.duration;
       }
+      projectile.unarmoredDamageMultiplier = elementCfg.unarmoredDamageMultiplier;
       if (elementCfg.burn) {
         projectile.burnDamagePerSec = elementCfg.burn.damagePerSecond + elementCfg.burn.bonusPerLevel * (elementState.level - 1);
         projectile.burnDuration = elementCfg.burn.duration;
@@ -447,8 +449,8 @@ function isAirborneEnemy(enemy: Enemy) {
   return enemy.shape === 'balloonSoldier';
 }
 
-function canPlantAffectEnemy(enemy: Enemy) {
-  return enemy.hp > 0 && !isAirborneEnemy(enemy);
+function canPlantAffectEnemy(enemy: Enemy, sourcePlant?: PlantType) {
+  return enemy.hp > 0 && (!isAirborneEnemy(enemy) || !!(sourcePlant && BASE_PLANTS_CONFIG[sourcePlant].attacksAir));
 }
 
 function isBurning(enemy: Enemy, gameTime: number) {
@@ -475,11 +477,9 @@ function applyFreeze(enemy: Enemy, until: number) {
   enemy.freezeUntil = Math.max(enemy.freezeUntil || 0, until);
 }
 
-function applyArmorBreak(enemy: Enemy, until: number, damageMultiplier?: number) {
+function applyArmorBreak(enemy: Enemy, until: number) {
+  if ((enemy.armorHp ?? 0) <= 0) return;
   enemy.armorBreakUntil = Math.max(enemy.armorBreakUntil || 0, until);
-  if (damageMultiplier != null) {
-    enemy.armorBreakDamageMultiplier = Math.max(enemy.armorBreakDamageMultiplier || 1, damageMultiplier);
-  }
 }
 
 function resetElectricSensitiveSpecial(enemy: Enemy, gameTime: number) {
@@ -495,7 +495,6 @@ function cleanseNegativeStatuses(enemy: Enemy) {
   enemy.slowUntil = undefined;
   enemy.freezeUntil = undefined;
   enemy.armorBreakUntil = undefined;
-  enemy.armorBreakDamageMultiplier = undefined;
   enemy.burnDamagePerSec = undefined;
   enemy.burnUntil = undefined;
   enemy.burnAccumulator = undefined;
@@ -508,8 +507,7 @@ function applyChannelElementEffect(tower: Tower, enemy: Enemy, gameTime: number,
   const until = gameTime + tickInterval + 0.05;
 
   if (tower.element.type === 'gold' && cfg.breakArmor) {
-    const multiplier = cfg.breakArmor.multiplier + cfg.breakArmor.bonusPerLevel * (tower.element.level - 1);
-    applyArmorBreak(enemy, until, multiplier);
+    applyArmorBreak(enemy, until);
   } else if (tower.element.type === 'ice' && cfg.slow) {
     applySlow(enemy, cfg.slow.pct, until);
   }
@@ -518,7 +516,6 @@ function applyChannelElementEffect(tower: Tower, enemy: Enemy, gameTime: number,
 function clearExpiredArmorBreak(enemy: Enemy, gameTime: number) {
   if (enemy.armorBreakUntil && gameTime >= enemy.armorBreakUntil) {
     enemy.armorBreakUntil = undefined;
-    enemy.armorBreakDamageMultiplier = undefined;
   }
 }
 
@@ -534,7 +531,8 @@ function applyDamageWithArmor(
   enemy: Enemy,
   damage: number,
   gameTime: number,
-  modifiers?: { armorMultiplier?: number; healthMultiplier?: number; sourcePlant?: PlantType },
+  modifiers?: { armorMultiplier?: number; healthMultiplier?: number; sourcePlant?: PlantType;
+    projectileDamage?: boolean; armorPenetrationThreshold?: number; unarmoredMultiplier?: number },
 ) {
   let amount = Math.max(0, damage);
   if (enemy.shape === 'tank' && modifiers?.sourcePlant === 'electricFlower') amount *= 0.25;
@@ -546,12 +544,14 @@ function applyDamageWithArmor(
   }
   const beforeBody = Math.max(0, enemy.hp);
   const beforeArmor = Math.max(0, enemy.armorHp ?? 0);
-  const armorMultiplier = Math.max(0, modifiers?.armorMultiplier ?? 1);
+  const armorMultiplier = Math.max(0, modifiers?.armorMultiplier ?? 1)
+    * (modifiers?.projectileDamage && armorBreakActive ? ELEMENT_PLANT_CONFIG.gold.breakArmor!.multiplier : 1);
   const healthMultiplier = Math.max(0, modifiers?.healthMultiplier ?? 1);
-  if (armorBreakActive && beforeArmor <= 0) {
-    amount *= enemy.armorBreakDamageMultiplier || 1;
+  if (modifiers?.projectileDamage && beforeArmor <= 0) {
+    amount *= modifiers.unarmoredMultiplier ?? 1;
   }
-  const shouldHitArmor = beforeArmor > 0 && !armorBreakActive;
+  const threshold = modifiers?.projectileDamage ? Math.max(0, modifiers.armorPenetrationThreshold ?? 0) : 0;
+  const shouldHitArmor = beforeArmor > 0 && beforeArmor >= threshold;
 
   if (shouldHitArmor) {
     const armorDamage = Math.min(beforeArmor, amount * armorMultiplier);
@@ -573,6 +573,24 @@ function applyDamageWithArmor(
 
 function lerp(a: Position, b: Position, t: number): Position {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+function crossesExpandingWave(center: Position, start: Position, end: Position, innerRadius: number, outerRadius: number) {
+  const x = start.x - center.x;
+  const y = start.y - center.y;
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const dr = outerRadius - innerRadius;
+  const a = dx * dx + dy * dy - dr * dr;
+  const b = 2 * (x * dx + y * dy - innerRadius * dr);
+  const c = x * x + y * y - innerRadius * innerRadius;
+  const finish = (x + dx) ** 2 + (y + dy) ** 2 - outerRadius ** 2;
+  const tolerance = 1e-8;
+  if (Math.abs(c) <= tolerance || Math.abs(finish) <= tolerance || (c > 0) !== (finish > 0)) return true;
+  // With both endpoints outside, a fast enemy can still cross the front mid-frame.
+  if (c < 0 || a <= 0) return false;
+  const closest = -b / (2 * a);
+  return closest > 0 && closest < 1 && (a * closest + b) * closest + c <= tolerance;
 }
 
 function segmentLength(a: Position, b: Position): number {
@@ -1827,6 +1845,9 @@ export const useTDStore = create<TDStore>((set, get) => ({
     });
 
     const previousEnemyProgress = new Map(enemies.map(enemy => [enemy.id, enemy.progress]));
+    const previousWavePositions = projectiles.some(projectile => projectile.expandingWave)
+      ? new Map(enemies.map(enemy => [enemy.id, { ...enemy.pos }]))
+      : null;
     let antiAirFields = towers.filter(tower => (
       !!getPlantRuntimeConfig(tower.type, state.labOverrides)?.antiAirField && !isTowerFrozen(tower, gameTime)
     ));
@@ -1991,7 +2012,6 @@ export const useTDStore = create<TDStore>((set, get) => ({
       }
       if (e.armorBreakUntil && gameTime >= e.armorBreakUntil) {
         e.armorBreakUntil = undefined;
-        e.armorBreakDamageMultiplier = undefined;
       }
       if (e.speedBoostUntil && gameTime >= e.speedBoostUntil) {
         e.speedBoostUntil = undefined;
@@ -2021,13 +2041,13 @@ export const useTDStore = create<TDStore>((set, get) => ({
     });
 
     const addDamagePopup = (position: Position, amount: number, color: string) => {
-      damagePopups = [...damagePopups, {
+      damagePopups.push({
         id: `popup-${Date.now()}-${Math.random()}`,
         pos: { ...position },
         damage: Math.round(amount),
         color,
         until: gameTime + 0.6,
-      }];
+      });
     };
 
     const dealDamage = (enemy: Enemy, amount: number, color?: string, sourcePlant?: PlantType) => {
@@ -2096,10 +2116,9 @@ export const useTDStore = create<TDStore>((set, get) => ({
         }
         case 'gold': {
           const duration = 5 + 0.2 * cast.level;
-          const multiplier = 1.5 + 0.1 * Math.max(0, cast.level - 1);
           enemies.forEach(enemy => {
             if (isAirborneEnemy(enemy)) return;
-            applyArmorBreak(enemy, gameTime + duration, multiplier);
+            applyArmorBreak(enemy, gameTime + duration);
           });
           addDamagePopup(cast.pos, Math.round(duration * 10) / 10, '#f59e0b');
           break;
@@ -2166,7 +2185,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
         const interval = HEALER_SPECIAL_INTERVAL;
         if ((enemy.specialTimer ?? 0) <= gameTime) {
           const healRadius = 2.8;
-          const healAmount = Math.max(18, Math.ceil(enemy.maxHp * 0.06));
+          const healAmount = 0.5 * (enemy.level ?? 1);
           enemies.forEach(target => {
             if (target.id === enemy.id || target.hp <= 0) return;
             if (getDistance(target.pos.x, target.pos.y, enemy.pos.x, enemy.pos.y) <= healRadius) {
@@ -2294,7 +2313,10 @@ export const useTDStore = create<TDStore>((set, get) => ({
       }
       const fireRateMultiplier = (1 + getFireRateAuraBonus(tw, towers, gameTime, state.labOverrides))
         * getWindPressureTowerFireRateMultiplier(tw, enemies, plantCovers);
-      const forcedTarget = findTaunterForTower(tw, enemies, plantCovers);
+      const airTarget = baseConfig?.attacksAir ? enemies.filter(enemy => enemy.hp > 0 && isAirborneEnemy(enemy)
+        && getDistance(enemy.pos.x, enemy.pos.y, tw.pos.x, tw.pos.y) <= tw.range)
+        .sort((a, b) => b.progress - a.progress)[0] : undefined;
+      const forcedTarget = baseConfig?.expandingWave ? undefined : airTarget ?? findTaunterForTower(tw, enemies, plantCovers);
       const channelAttack = baseConfig?.channelAttack;
       if (channelAttack) {
         const locked = tw.lockedTargetId ? enemies.find(e => e.id === tw.lockedTargetId && canPlantAffectEnemy(e)) : undefined;
@@ -2328,14 +2350,23 @@ export const useTDStore = create<TDStore>((set, get) => ({
         }
 
         if (!target) return;
-        const tickInterval = channelAttack.tickInterval / fireRateMultiplier;
+        const elementFireRateMultiplier = tw.element?.type === 'gold' ? ELEMENT_PLANT_CONFIG.gold.fireRateMultiplier ?? 1 : 1;
+        const tickInterval = channelAttack.tickInterval / (fireRateMultiplier * elementFireRateMultiplier);
         applyChannelElementEffect(tw, target, gameTime, tickInterval);
         const nextTick = tw.channelNextTickTime ?? gameTime;
         if (gameTime + 0.0001 < nextTick) return;
 
         const pct = Math.max(channelAttack.initialDamagePct, tw.channelDamagePct ?? channelAttack.initialDamagePct);
         const damage = tw.damage * Math.min(1, pct);
-        dealDamage(target, damage, channelAttack.color, tw.type);
+        const inflicted = applyDamageWithArmor(target, damage, gameTime, {
+          sourcePlant: tw.type, projectileDamage: true, armorPenetrationThreshold: tw.armorPenetrationThreshold,
+          unarmoredMultiplier: tw.element ? ELEMENT_PLANT_CONFIG[tw.element.type].unarmoredDamageMultiplier : undefined,
+        });
+        addDamagePopup(target.pos, inflicted, channelAttack.color);
+        if (target.hp <= 0 && !target.rewardGiven) {
+          target.rewardGiven = true;
+          gold += rewardForEnemy(target, killRewardOverride);
+        }
         tw.lastShotTime = gameTime;
         tw.channelDamagePct = Math.min(1, pct + channelAttack.rampPctPerTick);
         tw.channelNextTickTime = gameTime + tickInterval;
@@ -2364,6 +2395,16 @@ export const useTDStore = create<TDStore>((set, get) => ({
       if (tw.fireRate <= 0 || tw.damage <= 0) return;
       const cooldown = tw.fireRate > 0 ? 1 / (tw.fireRate * fireRateMultiplier) : Infinity;
       if (gameTime - tw.lastShotTime < cooldown) return;
+      if (baseConfig?.expandingWave) {
+        if (tw.range <= 0 || baseConfig.projectileSpeed <= 0 || !enemies.some(enemy => canPlantAffectEnemy(enemy, tw.type)
+          && getDistance(enemy.pos.x, enemy.pos.y, tw.pos.x, tw.pos.y) <= tw.range)) return;
+        const wave = createProjectileForTower(tw, null, state.labOverrides);
+        if (!wave) return;
+        tw.lastShotTime = gameTime;
+        wave.expandingWave = { startedAt: gameTime, maxRadius: tw.range, hitIds: new Set() };
+        projectiles.push(wave);
+        return;
+      }
       if (baseConfig?.radialShotCount) {
         tw.lastShotTime = gameTime;
         projectiles.push(...createRadialProjectilesForTower(tw, baseConfig.radialShotCount, state.labOverrides));
@@ -2395,13 +2436,13 @@ export const useTDStore = create<TDStore>((set, get) => ({
           }
         }
       } else if (!target) {
-        const inRange = enemies.filter(e => canPlantAffectEnemy(e) && getDistance(e.pos.x, e.pos.y, tw.pos.x, tw.pos.y) <= tw.range);
+        const inRange = enemies.filter(e => canPlantAffectEnemy(e, tw.type) && getDistance(e.pos.x, e.pos.y, tw.pos.x, tw.pos.y) <= tw.range);
         if (inRange.length === 0) return;
         const towerConfig = getPlantRuntimeConfig(tw.type, state.labOverrides);
         const priorityTargets = towerConfig?.targetPriority === 'armorFirst'
           ? inRange.filter(enemy => hasArmorProfile(enemy))
           : towerConfig?.targetPriority === 'activeArmorFirst'
-            ? inRange.filter(enemy => (enemy.armorHp ?? 0) > 0 && !isArmorBreakActive(enemy, gameTime))
+            ? inRange.filter(enemy => (enemy.armorHp ?? 0) > 0)
             : inRange;
         const candidates = priorityTargets.length > 0 ? priorityTargets : inRange;
         candidates.sort((a, b) => b.progress - a.progress);
@@ -2422,10 +2463,13 @@ export const useTDStore = create<TDStore>((set, get) => ({
     }
 
     const applyProjectileDamage = (enemy: Enemy, damageAmount: number, projectile: Projectile, impactTime: number, directHit = true) => {
-      if (damageAmount <= 0 || !canPlantAffectEnemy(enemy)) return;
-      if (enemy.shape === 'tank' && projectile.elementType === 'wind') return;
+      if (damageAmount <= 0 || !canPlantAffectEnemy(enemy, projectile.from)) return 0;
+      if (enemy.shape === 'tank' && projectile.elementType === 'wind') return 0;
+      if (enemy.shape === 'goldFence' && projectile.elementType) {
+        enemy.elementHitTint = { color: ELEMENT_PLANT_CONFIG[projectile.elementType].bulletColor, until: impactTime + 0.6 };
+      }
       if (projectile.breakArmorDuration) {
-        applyArmorBreak(enemy, impactTime + projectile.breakArmorDuration, projectile.breakArmorDamageMultiplier);
+        applyArmorBreak(enemy, impactTime + projectile.breakArmorDuration);
       }
       if (projectile.burnDamagePerSec && projectile.burnDuration) {
         enemy.burnDamagePerSec = projectile.burnDamagePerSec;
@@ -2435,10 +2479,13 @@ export const useTDStore = create<TDStore>((set, get) => ({
         resetElectricSensitiveSpecial(enemy, impactTime);
       }
       const armorBeforeHit = Math.max(0, enemy.armorHp ?? 0);
-      applyDamageWithArmor(enemy, damageAmount, impactTime, {
+      const inflicted = applyDamageWithArmor(enemy, damageAmount, impactTime, {
         sourcePlant: projectile.from,
         armorMultiplier: projectile.armorDamageMultiplier,
         healthMultiplier: projectile.healthDamageMultiplier,
+        projectileDamage: directHit,
+        armorPenetrationThreshold: projectile.armorPenetrationThreshold ?? BASE_PLANTS_CONFIG[projectile.from].armorPenetrationThreshold,
+        unarmoredMultiplier: projectile.unarmoredDamageMultiplier,
       });
       if (projectile.armorBreakKnockback && armorBeforeHit > 0 && (enemy.armorHp ?? 0) <= 0) {
         const path = paths[enemy.pathId];
@@ -2461,10 +2508,33 @@ export const useTDStore = create<TDStore>((set, get) => ({
         enemy.rewardGiven = true;
         gold += rewardForEnemy(enemy, killRewardOverride);
       }
+      return inflicted;
     };
 
     //  更新子弹
     projectiles = projectiles.flatMap(p => {
+      if (p.expandingWave) {
+        const wave = p.expandingWave;
+        if (gameTime <= wave.startedAt) return [p];
+        const innerRadius = Math.max(0, (prevGameTime - wave.startedAt) * p.speed);
+        const nextRadius = (gameTime - wave.startedAt) * p.speed;
+        if (nextRadius <= innerRadius) return [p];
+        const outerRadius = Math.min(nextRadius, wave.maxRadius);
+        const fraction = (outerRadius - innerRadius) / (nextRadius - innerRadius);
+        let newHits: Set<string> | undefined;
+        for (const enemy of enemies) {
+          if (!canPlantAffectEnemy(enemy, p.from) || wave.hitIds.has(enemy.id)) continue;
+          const start = previousWavePositions?.get(enemy.id) ?? enemy.pos;
+          const end = fraction < 1 ? lerp(start, enemy.pos, fraction) : enemy.pos;
+          if (!crossesExpandingWave(p.pos, start, end, innerRadius, outerRadius)) continue;
+          (newHits ??= new Set(wave.hitIds)).add(enemy.id);
+          const hitPosition = enemy.pos;
+          const inflicted = applyProjectileDamage(enemy, p.damage, p, gameTime);
+          if (inflicted > 0) addDamagePopup(hitPosition, inflicted, p.elementType ? ELEMENT_PLANT_CONFIG[p.elementType].bulletColor : '#0891b2');
+        }
+        if (outerRadius >= wave.maxRadius) return [];
+        return newHits ? [{ ...p, expandingWave: { ...wave, hitIds: newHits } }] : [p];
+      }
       if ((p.unguided || p.piercing || p.bounceCount) && p.direction) {
         const prevPos = { ...p.pos };
         const nextPos = {
@@ -2473,7 +2543,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
         };
         const updated: Projectile = { ...p, pos: nextPos };
         const hitRadius = 0.45;
-        const hits = enemies.filter(e => canPlantAffectEnemy(e) && !(updated.pierced && updated.pierced[e.id]) && distancePointToSegment(e.pos.x, e.pos.y, prevPos.x, prevPos.y, nextPos.x, nextPos.y) <= hitRadius);
+        const hits = enemies.filter(e => canPlantAffectEnemy(e, updated.from) && !(updated.pierced && updated.pierced[e.id]) && distancePointToSegment(e.pos.x, e.pos.y, prevPos.x, prevPos.y, nextPos.x, nextPos.y) <= hitRadius);
         if (hits.length > 0) {
           const ordered = hits.slice().sort((a, b) => b.progress - a.progress);
           let damageForHit = updated.damage;
@@ -2487,7 +2557,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
             const currentDamage = damageForHit;
             applyProjectileDamage(enemy, currentDamage, updated, gameTime);
             if (updated.splashRadius && updated.splashPercent) {
-              const splashTargets = enemies.filter(e => canPlantAffectEnemy(e) && e.id !== enemy.id && getDistance(e.pos.x, e.pos.y, enemy.pos.x, enemy.pos.y) <= updated.splashRadius!);
+              const splashTargets = enemies.filter(e => canPlantAffectEnemy(e, updated.from) && e.id !== enemy.id && getDistance(e.pos.x, e.pos.y, enemy.pos.x, enemy.pos.y) <= updated.splashRadius!);
               splashTargets.forEach(target => applyProjectileDamage(target, currentDamage * (updated.splashPercent || 0), updated, gameTime, false));
             }
             if (updated.pierced) {
@@ -2579,7 +2649,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
         if (dist <= step) {
           applyProjectileDamage(target, p.damage, p, gameTime);
           if (p.splashRadius && p.splashPercent) {
-            const splashTargets = enemies.filter(e => canPlantAffectEnemy(e) && e.id !== target.id && getDistance(e.pos.x, e.pos.y, target.pos.x, target.pos.y) <= p.splashRadius!);
+            const splashTargets = enemies.filter(e => canPlantAffectEnemy(e, p.from) && e.id !== target.id && getDistance(e.pos.x, e.pos.y, target.pos.x, target.pos.y) <= p.splashRadius!);
             splashTargets.forEach(enemy => applyProjectileDamage(enemy, p.damage * (p.splashPercent || 0), p, gameTime, false));
           }
           return [];
@@ -2600,7 +2670,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       const dps = cfg.aura.damagePerSecond + cfg.aura.bonusPerLevel * (elementState.level - 1);
       if (dps <= 0) return;
       enemies.forEach(enemy => {
-        if (canPlantAffectEnemy(enemy) && getDistance(enemy.pos.x, enemy.pos.y, tw.pos.x, tw.pos.y) <= tw.range) {
+        if (canPlantAffectEnemy(enemy, tw.type) && getDistance(enemy.pos.x, enemy.pos.y, tw.pos.x, tw.pos.y) <= tw.range) {
           applyDamageWithArmor(enemy, dps * dt, gameTime, { sourcePlant: tw.type });
           if (enemy.hp <= 0 && !enemy.rewardGiven) {
             enemy.rewardGiven = true;
@@ -2753,6 +2823,7 @@ function rewardForShape(shape: Enemy['shape']): number {
     case 'igniter':
       return 4;
     case 'armored':
+    case 'goldFence':
       return 15;
     case 'iceShell':
       return 13;

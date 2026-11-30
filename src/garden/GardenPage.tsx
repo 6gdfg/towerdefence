@@ -106,7 +106,7 @@ export default function GardenPage({ onBack }: GardenPageProps) {
       <AuthBar wallet={garden?.wallet} />
       <main className="garden-shell">
         <header className="garden-header">
-          <div><span className="study-kicker">GARDEN</span><h1>花园</h1></div>
+          <div><span className="section-kicker">GARDEN</span><h1>花园</h1></div>
           <button className="action-button" onClick={onBack}>返回主界面</button>
         </header>
 

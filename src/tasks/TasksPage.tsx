@@ -81,7 +81,7 @@ export default function TasksPage({ onBack }: TasksPageProps) {
       <main className="tasks-shell">
       <header className="tasks-header">
         <div>
-          <span className="study-kicker">TASKS</span>
+          <span className="section-kicker">TASKS</span>
           <h1>任务中心</h1>
         </div>
         <div className="tasks-header-actions">
@@ -97,7 +97,6 @@ export default function TasksPage({ onBack }: TasksPageProps) {
           <section>
             <div className="tasks-section-title"><h2>每日任务</h2><span>每日 00:00 重置</span></div>
             <div className="tasks-grid">{payload.daily.map(renderTask)}</div>
-            <p className="tasks-note">每日练习已完成 {payload.dailyPracticeRuns} 轮</p>
           </section>
           <section>
             <div className="tasks-section-title"><h2>每周任务</h2><span>每周一 00:00 重置</span></div>

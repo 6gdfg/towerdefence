@@ -12,7 +12,6 @@ type AuthBarProps = {
   onNavigateShop?: () => void;
   onNavigateTasks?: () => void;
   onNavigateGarden?: () => void;
-  onNavigateStudy?: () => void;
   wallet?: Pick<HubData, 'coins' | 'diamonds' | 'experience'>;
   onExitPlaytest?: () => void;
 };
@@ -33,7 +32,6 @@ export default function AuthBar({
   onNavigateShop,
   onNavigateTasks,
   onNavigateGarden,
-  onNavigateStudy,
   wallet,
   onExitPlaytest,
 }: AuthBarProps) {
@@ -116,7 +114,6 @@ export default function AuthBar({
             {onNavigateShop && <button onClick={onNavigateShop} className="action-button">商店</button>}
             {onNavigateTasks && <button onClick={onNavigateTasks} className="action-button">任务</button>}
             {onNavigateGarden && <button onClick={onNavigateGarden} className="action-button">花园</button>}
-            {onNavigateStudy && <button onClick={onNavigateStudy} className="action-button">学习</button>}
             {onNavigateBook && <button onClick={onNavigateBook} className="action-button">图鉴</button>}
             {onNavigateRanking && <button onClick={onNavigateRanking} className="action-button">排行榜</button>}
           </div>

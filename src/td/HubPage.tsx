@@ -90,7 +90,7 @@ export default function HubPage({
           <div>
             <div className="eyebrow">云端进度</div>
             <h1>主界面</h1>
-            <p>账号资产、植物升级和宝箱都在这里管理。</p>
+            <p>管理账号资产、植物升级和宝箱</p>
           </div>
           <div className="button-row">
             <button onClick={onRefresh} className="action-button">刷新云端</button>

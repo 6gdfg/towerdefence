@@ -342,6 +342,8 @@ test('retries return the exact campaign reward once even after a later difficult
   const harder = await request(progress, await campaignBody('L15','HD'));
   const retry = await request(progress, body);
   assert.deepEqual(retry.data, first.data);
+  assert.equal(first.data.rewardExperience, 5);
+  assert.equal(Number((await db.query(`SELECT experience FROM player_wallet WHERE player_id='a'`)).rows[0].experience), 15);
   assert.equal(Number((await db.query(`SELECT coins FROM player_wallet WHERE player_id='a'`)).rows[0].coins), first.data.rewardCoins + harder.data.rewardCoins);
   assert.equal((await db.query(`SELECT max_star FROM player_progress WHERE player_id='a' AND level_id='L15'`)).rows[0].max_star, 2);
 });
@@ -358,11 +360,13 @@ test('campaign failures roll back every reward and can safely retry the same cle
     assert.equal((await db.query(`SELECT * FROM campaign_clear_claims WHERE player_id='a'`)).rows.length, 0);
     assert.equal((await db.query(`SELECT * FROM unlocked_items WHERE player_id='a' AND item_id='fourLeafClover'`)).rows.length, 0);
     assert.equal(Number((await db.query(`SELECT coins FROM player_wallet WHERE player_id='a'`)).rows[0].coins), 0);
+    assert.equal(Number((await db.query(`SELECT experience FROM player_wallet WHERE player_id='a'`)).rows[0].experience), 0);
     assert.equal((await db.query(`SELECT level FROM tower_levels WHERE player_id='a' AND tower_type='bottleGrass'`)).rows[0].level, 27);
   } finally { await db.exec('ALTER TABLE chests DROP CONSTRAINT reject_campaign_chest'); }
   const retried = await request(progress, body);
   assert.equal(retried.status, 200, JSON.stringify(retried.data));
   assert.equal(retried.data.atFirstClear, true);
+  assert.equal(retried.data.rewardExperience, 20);
   assert.equal(retried.data.diamondReward, 2);
   assert.deepEqual(retried.data.newUnlocks, ['fourLeafClover']);
 });
@@ -374,21 +378,27 @@ test('campaign chest capacity is enforced atomically without blocking coins or p
   assert.equal(result.data.chestInventoryFull, true);
   assert.deepEqual(result.data.chestTypes, []);
   assert.ok(result.data.rewardCoins >= 5000);
+  assert.equal(result.data.rewardExperience, 20);
   assert.equal(result.data.atCleared, true);
   assert.equal((await db.query(`SELECT * FROM chests WHERE player_id='a'`)).rows.length, 20);
 });
 
-test('campaign requests with new clear IDs still earn the existing repeat rewards', options, async context => {
+test('campaign first clears and replays award the configured experience at every difficulty', options, async context => {
   context.mock.method(Math, 'random', () => 0.75);
-  for (const [index, difficulty] of ['EZ', 'HD', 'IN', 'AT'].entries()) {
+  const awards = [['EZ', 5, 1], ['HD', 10, 2], ['IN', 15, 3], ['AT', 20, 5]] as const;
+  for (const [index, [difficulty, firstExperience, repeatExperience]] of awards.entries()) {
     const star = Math.min(3, index + 1);
     const first = await request(progress, await campaignBody('L15',difficulty));
     const replay = await request(progress, await campaignBody('L15',difficulty));
+    assert.equal(first.status, 200, JSON.stringify(first.data));
     assert.equal(replay.status, 200, JSON.stringify(replay.data));
+    assert.equal(first.data.rewardExperience, firstExperience);
+    assert.equal(replay.data.rewardExperience, repeatExperience);
     assert.equal(replay.data.newRecord, false);
     assert.deepEqual(replay.data.chestTypes, difficulty === 'IN' ? ['common', 'common'] : difficulty === 'AT' ? ['rare', 'rare'] : ['common']);
     if (difficulty !== 'AT') assert.equal(replay.data.rewardCoins, star === 1 ? first.data.rewardCoins : Math.floor(first.data.rewardCoins * 0.5));
   }
+  assert.equal(Number((await db.query(`SELECT experience FROM player_wallet WHERE player_id='a'`)).rows[0].experience), 61);
 });
 
 test('campaign retry records stay bounded and are removed with the account', options, async () => {
@@ -542,29 +552,46 @@ test('harvest rollback leaves mature crop available; a full chest inventory does
   assert.equal((await db.query(`SELECT * FROM garden_plots`)).rows.length,1);
 });
 
-test('daily practice refuses a self-reported score and pays only one verified round',options,async()=>{
-  assert.equal((await request(tasks,{action:'completeDailyPractice',correct:50})).status,400);
-  const started=await request(tasks,{action:'startDailyPractice'});
-  assert.equal(started.status,200,JSON.stringify(started.data));
-  assert.equal(started.data.questions.length,50);
-  assert.ok(started.data.questions.every((question:any)=>question.correctIndex===undefined));
-  const stored=(await db.query(`SELECT questions FROM practice_runs WHERE player_id='a'`)).rows[0].questions;
-  const body={action:'completeDailyPractice',runId:started.data.runId,answers:stored.map((q:any)=>q.correctIndex),correct:0};
-  assert.equal((await request(tasks,body)).status,400);
-  assert.equal((await request(tasks,body,{},'b')).status,409);
-  await db.exec(`UPDATE practice_runs SET started_at=NOW()-INTERVAL '1 hour'`);
-  const results=await raceRequests(tasks,[body,body]);
-  assert.ok(results.every(result=>result.status===200),JSON.stringify(results));
-  assert.equal(Number((await db.query(`SELECT experience FROM player_wallet WHERE player_id='a'`)).rows[0].experience),10);
-  assert.equal(Number((await db.query(`SELECT diamonds FROM player_wallet WHERE player_id='a'`)).rows[0].diamonds),6);
-  assert.equal((await request(tasks)).data.dailyPracticeRuns,1);
-  const next=await request(tasks,{action:'startDailyPractice'});
-  const nextStored=(await db.query(`SELECT questions FROM practice_runs WHERE player_id='a'`)).rows[0].questions;
-  await db.exec(`UPDATE practice_runs SET started_at=NOW()-INTERVAL '1 hour'`);
-  const second=await request(tasks,{action:'completeDailyPractice',runId:next.data.runId,answers:nextStored.map(()=>4),correct:50});
-  assert.equal(second.status,200,JSON.stringify(second.data));
-  assert.equal(second.data.runReward.diamonds,0);
-  assert.equal((await request(tasks)).data.dailyPracticeRuns,2);
+test('study retirement removes legacy records and keeps current game tasks and wallet balances', options, async () => {
+  const migration = DATABASE_MIGRATIONS.find(item => item.id === '022_remove_study')!;
+  const [date] = (await db.query(`SELECT (NOW() AT TIME ZONE 'Asia/Shanghai')::date::text AS day`)).rows;
+  const retained = {
+    dailyKey: date.day,
+    signIn: { complete: true, claimed: true },
+    levelClear: { complete: true, claimed: false },
+    chestOpen: { complete: true, claimed: false },
+  };
+  const oldProgress = { ...retained, weeklyKey: retained.dailyKey, browseSeen: [1], weeklyBrowseSeen: [1],
+    browse: { complete: true }, practice: { runs: 2 }, weeklyBrowse: { complete: true }, weeklyPractice: { runs: 2 } };
+  await db.query(`INSERT INTO player_task_progress(player_id, progress) VALUES ('a', $1::jsonb)`, [JSON.stringify(oldProgress)]);
+  await db.exec(`CREATE TEMP TABLE player_study_progress (progress jsonb);
+    CREATE TEMP TABLE practice_runs (questions jsonb);
+    INSERT INTO player_study_progress VALUES ('{"x":["word"]}');
+    INSERT INTO practice_runs VALUES ('["word"]');
+    UPDATE player_wallet SET coins=1234, experience=56, diamonds=7 WHERE player_id='a';`);
+  const walletBefore = (await db.query(`SELECT * FROM player_wallet WHERE player_id='a'`)).rows[0];
+  for (let pass = 0; pass < 2; pass++) {
+    for (const statement of migration.statements) await db.exec(statement);
+  }
+  assert.deepEqual((await db.query(`SELECT to_regclass('player_study_progress') AS progress, to_regclass('practice_runs') AS runs`)).rows[0],
+    { progress: null, runs: null });
+  assert.deepEqual((await db.query(`SELECT progress FROM player_task_progress WHERE player_id='a'`)).rows[0].progress, retained);
+  assert.deepEqual((await db.query(`SELECT * FROM player_wallet WHERE player_id='a'`)).rows[0], walletBefore);
+
+  for (const action of ['browse', 'startDailyPractice', 'completeDailyPractice']) {
+    assert.equal((await request(tasks, { action })).status, 400);
+  }
+  for (const taskId of ['browse15', 'dailyPractice', 'weeklyBrowse50', 'weeklyPractice5']) {
+    assert.equal((await request(tasks, { action: 'claim', taskId })).status, 400);
+  }
+  const current = await request(tasks);
+  assert.equal(current.status, 200);
+  assert.deepEqual(current.data.daily.map((task: { id: string }) => task.id), ['dailySignIn', 'levelClear', 'chestOpen']);
+  assert.deepEqual(current.data.weekly, []);
+  assert.equal(current.data.daily[0].claimed, true);
+  for (const taskId of ['levelClear', 'chestOpen']) {
+    assert.equal((await request(tasks, { action: 'claim', taskId })).data.claimedReward.coins, 500);
+  }
 });
 
 test('task claims and upgrades resist stale concurrent requests',options,async()=>{

@@ -4,7 +4,7 @@ import { readApiJson, requestApiJson } from '../td/apiClient';
 export type TaskReward = { coins: number; coinsMax?: number; experience: number; diamonds: number };
 
 export type PlayerTask = {
-  id: 'dailySignIn' | 'browse15' | 'dailyPractice' | 'levelClear' | 'chestOpen' | 'weeklyBrowse50' | 'weeklyPractice5';
+  id: 'dailySignIn' | 'levelClear' | 'chestOpen';
   title: string;
   progress: number;
   target: number;
@@ -17,7 +17,6 @@ export type PlayerTask = {
 export type TasksPayload = {
   daily: PlayerTask[];
   weekly: PlayerTask[];
-  dailyPracticeRuns: number;
   wallet: { coins: number; diamonds: number; experience: number };
 };
 
@@ -36,20 +35,6 @@ export async function fetchTasks() {
   if (!token) throw new Error('请先登录账号');
   const response = await fetch('/api/tasks', { headers: { Authorization: `Bearer ${token}` } });
   return readApiJson<TasksPayload>(response, '任务加载失败');
-}
-
-export function recordBrowseTask(index: number) {
-  return postTasks<Partial<TasksPayload>>({ action: 'browse', index }, '任务进度保存失败');
-}
-
-export type PracticeRun = { runId: string; questions: Array<{ itemId: string; options: string[] }> };
-
-export function startDailyPracticeRun(restart = false) {
-  return postTasks<PracticeRun>({ action: 'startDailyPractice', restart }, '练习加载失败');
-}
-
-export function completeDailyPractice(runId: string, answers: number[]) {
-  return postTasks<Partial<TasksPayload>>({ action: 'completeDailyPractice', runId, answers }, '练习奖励发放失败');
 }
 
 export function claimTask(taskId: PlayerTask['id']) {
