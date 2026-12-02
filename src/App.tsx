@@ -44,6 +44,7 @@ import { CURRENT_RELEASE } from '../shared/releaseNotes';
 import { ENDLESS_CHAMPION_COINS, ENDLESS_CHAMPION_EXPERIENCE } from '../shared/ranking';
 import { getChapterForLevelIndex, getChapterLevelLabel } from './td/chapters';
 import { getLevelDifficultyRatings, type DifficultyCode } from './td/levelRatings';
+import { formatLevelRating } from '../shared/balanceLabDraft';
 import { getPlayableDifficulty } from './td/levelUnlockLogic';
 import TasksPage from './tasks/TasksPage';
 import GardenPage from './garden/GardenPage';
@@ -1012,7 +1013,7 @@ function App() {
     if (levelIndex == null) return null;
     const level = LEVELS[levelIndex];
     const rating = getLevelDifficultyRatings(level.id, levelIndex + 1)[currentDifficulty];
-    return `${currentDifficulty} Lv.${rating ?? '-'}`;
+    return `${currentDifficulty} Lv.${formatLevelRating(rating)}`;
   }, [currentDifficulty, levelIndex]);
 
   const challengeConfigPreview = useMemo(() => {
@@ -1027,7 +1028,7 @@ function App() {
     return {
       levelIndex: challengeConfigLevelIndex,
       levelName: selectedLevel.name,
-      difficultyLabel: `${difficulty} Lv.${ratings[difficulty] ?? '-'}`,
+      difficultyLabel: `${difficulty} Lv.${formatLevelRating(ratings[difficulty], false)}`,
       selected: challengeSel[challengeConfigLevelIndex] ?? [],
     };
   }, [challengeConfigLevelIndex, challengeSel, starSel, localPlaytest]);
@@ -1414,7 +1415,7 @@ function App() {
             {stage === 'playing' && (
               <TDGame
                 suspended={Boolean(pendingLevelStart)}
-                difficultyLabel={activeLabConfig ? `${activeLabConfig.targetDifficulty} Lv.${activeLabConfig.difficultyRatings[activeLabConfig.targetDifficulty] ?? ''}` : currentDifficultyLabel}
+                difficultyLabel={activeLabConfig ? `${activeLabConfig.targetDifficulty} Lv.${formatLevelRating(activeLabConfig.difficultyRatings[activeLabConfig.targetDifficulty])}` : currentDifficultyLabel}
                 onWin={activeLabConfig ? () => navigateWithTransition('lab') : handleGameWin}
                 onLose={activeLabConfig ? () => navigateWithTransition('lab') : handleGameLose}
                 onExit={() => {

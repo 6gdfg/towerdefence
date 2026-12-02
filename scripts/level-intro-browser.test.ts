@@ -328,6 +328,7 @@ test('campaign Start wipes from left, previews the chosen AT draft and starts no
   try {
     assert.match(await page.locator('body').evaluate((element: HTMLElement) => getComputedStyle(element).fontFamily), /Tower Defence/);
     const card = levelCard(page, '2-7');
+    assert.equal(await card.locator('.diff-at .phigros-diff-rating').textContent(), '16');
     await card.locator('.diff-at').click();
     await card.getByRole('button', { name: 'START AT', exact: true }).click();
     await page.locator('.level-start-transition[data-phase="covering"]').waitFor();
@@ -348,6 +349,7 @@ test('campaign Start wipes from left, previews the chosen AT draft and starts no
     await page.locator('.level-intro').evaluate((element: HTMLElement) => element.getAnimations()[0].play());
     await page.locator('.level-start-transition[data-phase="loading"]').waitFor();
     assert.equal(await page.locator('.intro-title-copy h1').textContent(), '2-7');
+    assert.equal(await page.locator('.intro-rating').textContent(), '16');
     assert.equal(await page.locator('.intro-chart p').textContent(), 'hebscyf');
     const expected = getIntroMonsters(getLevelSpecForDifficulty(LEVELS[14], 'AT').waves);
     assert.deepEqual(await page.locator('.intro-monster').evaluateAll((elements: HTMLElement[]) => elements.map(element => element.dataset.monster)), expected);
@@ -364,7 +366,7 @@ test('campaign Start wipes from left, previews the chosen AT draft and starts no
     await waitForPlay(page);
     await page.waitForTimeout(150);
     assert.ok(await page.evaluate(() => (window as any).__introAppStore.getState().gameTime) > 0);
-    assert.equal(await page.locator('.difficulty-stat').textContent(), 'AT Lv.18');
+    assert.equal(await page.locator('.difficulty-stat').textContent(), 'AT Lv.16.4');
     assert.equal(actions.filter(action => action.action === 'setStar').length, 0);
     await page.screenshot({ path: `${screenshots}/playing-desktop.png` });
     assert.deepEqual(errors, []);

@@ -726,6 +726,19 @@ test('failed shard delivery rolls back daily shop debit and purchase flag; accou
   assert.equal((await db.query('SELECT COUNT(*)::integer AS count FROM player_daily_shop')).rows[0].count, 0);
 });
 
+test('level submissions require one decimal and preserve .0 after setting the contributor', options, async () => {
+  const source = (rating: string) => `export const BALANCE_LAB_LEVEL_DRAFT = {"levelName":"3-1","difficulty":"EZ","rating":${rating}};`;
+  for (const invalid of ['9', '9.00', '"9.0"', '9e0']) {
+    assert.equal((await request(submissions, { action: 'submit', submissionCode: source(invalid) })).status, 400);
+  }
+  const result = await request(submissions, { action: 'submit', submissionCode: source('9.0') });
+  assert.equal(result.status, 201, JSON.stringify(result.data));
+  assert.equal(result.data.remainingToday, 9);
+  const [row] = (await db.query(`SELECT submission_code FROM level_submissions WHERE player_id='a'`)).rows;
+  assert.match(row.submission_code, /"rating": 9\.0,/);
+  assert.match(row.submission_code, /"contributor": "Alice"/);
+});
+
 test('the published admin password cannot review submissions and missing private configuration fails closed',options,async()=>{
   const original=process.env.ADMIN_PASSWORD;
   try {

@@ -113,7 +113,7 @@ test('3-1 EZ and HD resolve to their drafted maps and culminate in gold fence bo
   const level = LEVELS[16];
   assert.equal(level.id, 'L17');
   assert.equal(level.name, '3-1');
-  for (const [difficulty, rating, waveCount, maxNormalLevel] of [['EZ', 9, 4, 50], ['HD', 14, 5, 85]] as const) {
+  for (const [difficulty, rating, waveCount, maxNormalLevel] of [['EZ', 11.4, 4, 50], ['HD', 14.4, 5, 85]] as const) {
     const draft = BALANCE_LAB_LEVEL_DRAFTS.find(candidate => candidate.sourceLevelId === level.id && candidate.difficulty === difficulty)!;
     const playable = getLevelSpecForDifficulty(level, difficulty);
     assert.equal(draft.rating, rating);
@@ -129,14 +129,14 @@ test('3-1 EZ and HD resolve to their drafted maps and culminate in gold fence bo
 
 test('2-8 AT preserves the two authored waves and progresses from smaller bosses to the tank finale', () => {
   const draft = BALANCE_LAB_LEVEL_DRAFTS.find(d => d.sourceLevelId === 'L16' && d.difficulty === 'AT')!;
-  assert.equal(draft.rating, 17);
+  assert.equal(draft.rating, 15.2);
   assert.equal(draft.waves.length, 6);
   assert.equal(draft.startGold, 1000);
   assert.equal(draft.lives, 12);
   assert.equal(draft.atModeConfig?.type, 'conveyor');
-  assert.equal(draft.atModeConfig?.conveyor?.intervalSec, 3);
-  assert.equal(draft.atModeConfig?.conveyor?.maxQueue, 8);
-  assert.equal(draft.atModeConfig?.conveyor?.pool.length, 20);
+  assert.equal(draft.atModeConfig?.conveyor?.intervalSec, 2);
+  assert.equal(draft.atModeConfig?.conveyor?.maxQueue, 10);
+  assert.equal(draft.atModeConfig?.conveyor?.pool.length, 19);
   assert.deepEqual(draft.waves.slice(0, 2), [
     { groups: [
       { type: 'jackInTheBox', count: 10, interval: 0.4, level: 15, startDelay: 4 },

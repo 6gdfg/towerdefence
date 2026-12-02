@@ -291,7 +291,7 @@ test('all configured 2-8 enemies spawn on valid Z segments with correct levels a
 });
 
 test('2-8 EZ/HD have unique drafts, progressive waves, multiple bosses and resolve to Z', () => {
-  for (const [difficulty, rating, waveCount] of [['EZ', 11, 6], ['HD', 16, 7]] as const) {
+  for (const [difficulty, rating, waveCount] of [['EZ', 13.2, 6], ['HD', 15.5, 7]] as const) {
     const drafts = BALANCE_LAB_LEVEL_DRAFTS.filter(d => d.sourceLevelId === 'L16' && d.difficulty === difficulty);
     assert.equal(drafts.length, 1);
     const draft = drafts[0];

@@ -2,8 +2,10 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { parseRatingText, RATING_FORMAT_ERROR, stringifyLevelDraft } from './shared/balanceLabDraft'
 
 type BalanceDraftRecord = {
+  rating?: unknown;
   sourceLevelId?: string;
   levelNumber?: number;
   difficulty?: string;
@@ -155,7 +157,8 @@ async function readExistingDrafts(file: string) {
 function buildDraftSource(drafts: BalanceDraftRecord[]) {
   const orderedDrafts = sortDrafts(drafts);
 
-  return `import type { BalanceLabLevelDraft } from '../../shared/balanceLabDraft';\n\nexport const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = ${JSON.stringify(orderedDrafts, null, 2)};\n\nexport const BALANCE_LAB_LEVEL_DRAFT: BalanceLabLevelDraft = BALANCE_LAB_LEVEL_DRAFTS[0] as BalanceLabLevelDraft;\n`;
+  const entries = orderedDrafts.map(draft => stringifyLevelDraft(draft).replace(/^/gm, '  '));
+  return `import type { BalanceLabLevelDraft } from '../../shared/balanceLabDraft';\n\nexport const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [\n${entries.join(',\n')}\n];\n\nexport const BALANCE_LAB_LEVEL_DRAFT: BalanceLabLevelDraft = BALANCE_LAB_LEVEL_DRAFTS[0] as BalanceLabLevelDraft;\n`;
 }
 
 function buildDraftResponse(drafts: BalanceDraftRecord[]) {
@@ -221,10 +224,17 @@ function balanceLabSavePlugin(): Plugin {
         });
         req.on('end', async () => {
           try {
-            const parsed = JSON.parse(body || '{}') as { draft?: unknown; config?: unknown; replaceAll?: boolean };
+            const parsed = JSON.parse(body || '{}') as { draft?: unknown; config?: unknown; replaceAll?: boolean; ratingText?: unknown };
             const draft = asBalanceDraft(parsed.draft ?? parsed.config);
             if (!draft) {
               throw new Error('Missing balance lab draft');
+            }
+            const rating = parseRatingText(parsed.ratingText);
+            if (rating == null || rating !== draft.rating) {
+              res.statusCode = 400;
+              res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+              res.end(RATING_FORMAT_ERROR);
+              return;
             }
 
             const relativeFile = 'src/td/balanceDraft.generated.ts';

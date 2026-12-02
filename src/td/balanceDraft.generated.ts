@@ -6,7 +6,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 1,
     "levelName": "入门小道",
     "difficulty": "EZ",
-    "rating": 1,
+    "rating": 2.0,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -89,7 +89,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 1,
     "levelName": "入门小道",
     "difficulty": "HD",
-    "rating": 4,
+    "rating": 4.2,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -183,7 +183,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 1,
     "levelName": "入门小道",
     "difficulty": "IN",
-    "rating": 10,
+    "rating": 6.6,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -273,7 +273,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 1,
     "levelName": "1-1",
     "difficulty": "AT",
-    "rating": 11,
+    "rating": 7.2,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 1000,
@@ -397,7 +397,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 2,
     "levelName": "1-2",
     "difficulty": "EZ",
-    "rating": 3,
+    "rating": 2.8,
     "mapId": 3,
     "mapName": "长廊回折",
     "startGold": 1000,
@@ -470,7 +470,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 2,
     "levelName": "1-2",
     "difficulty": "HD",
-    "rating": 6,
+    "rating": 9.7,
     "mapId": 3,
     "mapName": "长廊回折",
     "startGold": 1000,
@@ -530,7 +530,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 2,
     "levelName": "1-2",
     "difficulty": "IN",
-    "rating": 9,
+    "rating": 8.3,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 60,
@@ -661,7 +661,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 3,
     "levelName": "1-3",
     "difficulty": "EZ",
-    "rating": 3,
+    "rating": 5.2,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 800,
@@ -721,7 +721,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 3,
     "levelName": "1-3",
     "difficulty": "HD",
-    "rating": 7,
+    "rating": 8.1,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 80,
@@ -816,7 +816,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 3,
     "levelName": "1-3",
     "difficulty": "IN",
-    "rating": 10,
+    "rating": 7.4,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 800,
@@ -910,7 +910,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 4,
     "levelName": "1-4",
     "difficulty": "EZ",
-    "rating": 4,
+    "rating": 3.4,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 800,
@@ -996,7 +996,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 4,
     "levelName": "1-4",
     "difficulty": "HD",
-    "rating": 8,
+    "rating": 4.6,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 50000,
@@ -1045,7 +1045,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 4,
     "levelName": "1-4",
     "difficulty": "IN",
-    "rating": 12,
+    "rating": 8.8,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 100,
@@ -1206,7 +1206,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 4,
     "levelName": "1-4",
     "difficulty": "AT",
-    "rating": 13,
+    "rating": 9.7,
     "mapId": 17,
     "mapName": "H",
     "startGold": 800,
@@ -1405,7 +1405,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 5,
     "levelName": "1-5",
     "difficulty": "EZ",
-    "rating": 3,
+    "rating": 5.5,
     "mapId": 5,
     "mapName": "外圈绕行",
     "startGold": 700,
@@ -1513,7 +1513,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 5,
     "levelName": "1-5",
     "difficulty": "HD",
-    "rating": 6,
+    "rating": 9.8,
     "mapId": 13,
     "mapName": "三线并行",
     "startGold": 600,
@@ -1580,7 +1580,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 5,
     "levelName": "1-5",
     "difficulty": "IN",
-    "rating": 16,
+    "rating": 15.4,
     "mapId": 15,
     "mapName": "五线并行",
     "startGold": 100,
@@ -1743,7 +1743,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 6,
     "levelName": "1-6",
     "difficulty": "EZ",
-    "rating": 4,
+    "rating": 4.9,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -1851,7 +1851,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 6,
     "levelName": "1-6",
     "difficulty": "HD",
-    "rating": 8,
+    "rating": 8.7,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 3000,
@@ -1907,7 +1907,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 6,
     "levelName": "1-6",
     "difficulty": "IN",
-    "rating": 13,
+    "rating": 12.0,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 200,
@@ -2041,7 +2041,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 6,
     "levelName": "1-6",
     "difficulty": "AT",
-    "rating": 14,
+    "rating": 12.9,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 1000,
@@ -2234,7 +2234,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 7,
     "levelName": "1-7",
     "difficulty": "EZ",
-    "rating": 5,
+    "rating": 4.7,
     "mapId": 7,
     "mapName": "左右蛇形",
     "startGold": 1200,
@@ -2358,7 +2358,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 7,
     "levelName": "1-7",
     "difficulty": "HD",
-    "rating": 10,
+    "rating": 7.7,
     "mapId": 7,
     "mapName": "左右蛇形",
     "startGold": 900,
@@ -2521,7 +2521,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 7,
     "levelName": "1-7",
     "difficulty": "IN",
-    "rating": 15,
+    "rating": 11.8,
     "mapId": 7,
     "mapName": "左右蛇形",
     "startGold": 500,
@@ -2738,7 +2738,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "1-8",
     "contributor": "驱蚊花露水",
     "difficulty": "EZ",
-    "rating": 6,
+    "rating": 12.1,
     "mapId": 4,
     "mapName": "中心回廊",
     "startGold": 800,
@@ -2775,7 +2775,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 8,
     "levelName": "1-8",
     "difficulty": "HD",
-    "rating": 13,
+    "rating": 12.6,
     "mapId": 8,
     "mapName": "上路压迫",
     "startGold": 700,
@@ -2985,7 +2985,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 8,
     "levelName": "1-8",
     "difficulty": "IN",
-    "rating": 15,
+    "rating": 12.8,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 700,
@@ -3050,7 +3050,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 8,
     "levelName": "1-8",
     "difficulty": "AT",
-    "rating": 14,
+    "rating": 12.4,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 600,
@@ -3164,7 +3164,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 9,
     "levelName": "2-1",
     "difficulty": "EZ",
-    "rating": 4,
+    "rating": 7.4,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 1000,
@@ -3247,7 +3247,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 9,
     "levelName": "2-1",
     "difficulty": "HD",
-    "rating": 10,
+    "rating": 7.6,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 850,
@@ -3369,7 +3369,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 9,
     "levelName": "2-1",
     "difficulty": "IN",
-    "rating": 15,
+    "rating": 12.6,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 200,
@@ -3498,7 +3498,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 9,
     "levelName": "2-1",
     "difficulty": "AT",
-    "rating": 16,
+    "rating": 13.7,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1200,
@@ -3652,7 +3652,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-2",
     "contributor": "驱蚊花露水",
     "difficulty": "EZ",
-    "rating": 7,
+    "rating": 7.3,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -3697,7 +3697,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-2",
     "contributor": "驱蚊花露水",
     "difficulty": "HD",
-    "rating": 15,
+    "rating": 8.6,
     "mapId": 17,
     "mapName": "H",
     "startGold": 2000,
@@ -3747,7 +3747,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-2",
     "contributor": "驱蚊花露水",
     "difficulty": "IN",
-    "rating": 15,
+    "rating": 15.9,
     "mapId": 14,
     "mapName": "四线并行",
     "startGold": 1000,
@@ -3811,7 +3811,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-2",
     "contributor": "驱蚊花露水",
     "difficulty": "AT",
-    "rating": 16,
+    "rating": 12.4,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 1000,
@@ -3908,7 +3908,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-3",
     "contributor": "驱蚊花露水",
     "difficulty": "EZ",
-    "rating": 7,
+    "rating": 10.8,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 160,
@@ -3958,7 +3958,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-3",
     "contributor": "驱蚊花露水",
     "difficulty": "HD",
-    "rating": 15,
+    "rating": 11.1,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 1000,
@@ -4040,7 +4040,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelNumber": 11,
     "levelName": "2-3",
     "difficulty": "IN",
-    "rating": 17,
+    "rating": 15.6,
     "mapId": 17,
     "mapName": "H",
     "startGold": 200,
@@ -4268,7 +4268,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-4",
     "contributor": "",
     "difficulty": "EZ",
-    "rating": 8,
+    "rating": 8.9,
     "mapId": 2,
     "mapName": "双弯小道",
     "startGold": 700,
@@ -4383,7 +4383,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-4",
     "contributor": "驱蚊花露水",
     "difficulty": "HD",
-    "rating": 10,
+    "rating": 13.7,
     "mapId": 4,
     "mapName": "中心回廊",
     "startGold": 450,
@@ -4416,7 +4416,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-4",
     "contributor": "",
     "difficulty": "IN",
-    "rating": 16,
+    "rating": 14.4,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 300,
@@ -4596,7 +4596,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-4",
     "contributor": "",
     "difficulty": "AT",
-    "rating": 15,
+    "rating": 14.6,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 1000,
@@ -4700,7 +4700,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-5",
     "contributor": "驱蚊花露水",
     "difficulty": "EZ",
-    "rating": 8,
+    "rating": 7.0,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -4757,7 +4757,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-5",
     "contributor": "驱蚊花露水",
     "difficulty": "HD",
-    "rating": 10,
+    "rating": 8.6,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 1000,
@@ -4821,7 +4821,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-5",
     "contributor": "驱蚊花露水",
     "difficulty": "IN",
-    "rating": 15,
+    "rating": 15.6,
     "mapId": 8,
     "mapName": "上路压迫",
     "startGold": 950,
@@ -4853,133 +4853,212 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "sourceLevelId": "L13",
     "levelNumber": 13,
     "levelName": "2-5",
-    "contributor": "驱蚊花露水",
+    "contributor": "",
     "difficulty": "AT",
-    "rating": 16,
+    "rating": 14.7,
     "mapId": 2,
     "mapName": "双弯小道",
-    "startGold": 1000,
-    "lives": 20,
-    "autoStartFirstWave": false,
+    "startGold": 1150,
+    "lives": 12,
+    "autoStartFirstWave": true,
     "firstWaveDelaySec": 0.8,
     "waves": [
       {
         "groups": [
           {
             "type": "circle",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
+            "count": 18,
+            "interval": 0.6,
+            "level": 17,
+            "startDelay": 2
           },
           {
-            "type": "taunter",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
+            "type": "windShield",
+            "count": 12,
+            "interval": 0.7,
+            "level": 19,
+            "startDelay": 7
           },
           {
-            "type": "evilSniper",
-            "count": 10,
+            "type": "windEye",
+            "count": 1,
             "interval": 0.4,
-            "level": 10
+            "level": 45,
+            "startDelay": 12,
+            "isBoss": true,
+            "bossSpeed": 1.4
+          },
+          {
+            "type": "triangle",
+            "count": 8,
+            "interval": 0.5,
+            "level": 15,
+            "startDelay": 16
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "armored",
+            "count": 12,
+            "interval": 0.8,
+            "level": 27,
+            "startDelay": 8
+          },
+          {
+            "type": "armored",
+            "count": 1,
+            "interval": 0.4,
+            "level": 60,
+            "startDelay": 12,
+            "isBoss": true,
+            "bossSpeed": 1.3
+          },
+          {
+            "type": "armorRepairer",
+            "count": 5,
+            "interval": 1.5,
+            "level": 22,
+            "startDelay": 13
+          },
+          {
+            "type": "triangle",
+            "count": 16,
+            "interval": 0.45,
+            "level": 21,
+            "startDelay": 20
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "square",
+            "count": 12,
+            "interval": 1,
+            "level": 25,
+            "startDelay": 10
+          },
+          {
+            "type": "balloonSoldier",
+            "count": 6,
+            "interval": 0.7,
+            "level": 18,
+            "startDelay": 13
+          },
+          {
+            "type": "triangle",
+            "count": 15,
+            "interval": 0.5,
+            "level": 24,
+            "startDelay": 20
+          },
+          {
+            "type": "balloonSoldier",
+            "count": 8,
+            "interval": 0.8,
+            "level": 23,
+            "startDelay": 29
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "jackInTheBox",
+            "count": 2,
+            "interval": 7,
+            "level": 45,
+            "startDelay": 8,
+            "isBoss": true,
+            "bossSpeed": 1
           },
           {
             "type": "angryWriter",
-            "count": 10,
+            "count": 16,
+            "interval": 0.7,
+            "level": 30,
+            "startDelay": 11
+          },
+          {
+            "type": "taunter",
+            "count": 1,
             "interval": 0.4,
-            "level": 10
+            "level": 62,
+            "startDelay": 14,
+            "isBoss": true,
+            "bossSpeed": 1.1
+          },
+          {
+            "type": "triangle",
+            "count": 12,
+            "interval": 0.55,
+            "level": 27,
+            "startDelay": 20
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "bunker",
+            "count": 1,
+            "interval": 0.4,
+            "level": 140,
+            "startDelay": 7,
+            "isBoss": true,
+            "bossSpeed": 1
+          },
+          {
+            "type": "windShield",
+            "count": 16,
+            "interval": 0.75,
+            "level": 31,
+            "startDelay": 9
+          },
+          {
+            "type": "windEye",
+            "count": 1,
+            "interval": 0.4,
+            "level": 95,
+            "startDelay": 15,
+            "isBoss": true,
+            "bossSpeed": 1.35
+          },
+          {
+            "type": "healer",
+            "count": 6,
+            "interval": 1.3,
+            "level": 35,
+            "startDelay": 19
           },
           {
             "type": "igniter",
             "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "freezer",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "armorRepairer",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "windEye",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "rager",
-            "count": 10,
-            "interval": 0.4,
-            "level": 1
-          },
-          {
-            "type": "circle",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "circle",
-            "count": 10,
-            "interval": 0.4,
-            "level": 1
-          },
-          {
-            "type": "purifier",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "summoner",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
-          },
-          {
-            "type": "healer",
-            "count": 10,
-            "interval": 0.4,
-            "level": 10
+            "interval": 0.65,
+            "level": 32,
+            "startDelay": 23
           }
         ]
       }
     ],
     "atModeConfig": {
-      "type": "conveyor",
-      "conveyor": {
-        "intervalSec": 0.2,
-        "maxQueue": 15,
-        "pool": [
-          {
-            "kind": "plant",
-            "id": "hotPepper",
-            "weight": 100
-          },
-          {
-            "kind": "plant",
-            "id": "bottleGrass",
-            "weight": 100
-          },
-          {
-            "kind": "plant",
-            "id": "boomerangLeaf",
-            "weight": 100
-          }
+      "type": "flexible",
+      "flexible": {
+        "mode": "sequence",
+        "mapIds": [
+          2,
+          11,
+          13,
+          17
         ]
       }
     },
     "specialEnemyConfig": {
-      "enabled": false,
+      "enabled": true,
       "type": "charityAmbassador",
-      "chance": 0.1
+      "chance": 0.05
     },
     "unlockRewards": []
   },
@@ -4989,7 +5068,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-6",
     "contributor": "驱蚊花露水",
     "difficulty": "EZ",
-    "rating": 8,
+    "rating": 10.1,
     "mapId": 16,
     "mapName": "一横两弯",
     "startGold": 1000,
@@ -5045,7 +5124,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-6",
     "contributor": "",
     "difficulty": "HD",
-    "rating": 12,
+    "rating": 9.3,
     "mapId": 1,
     "mapName": "新手折线",
     "startGold": 1000,
@@ -5106,7 +5185,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-6",
     "contributor": "驱蚊花露水",
     "difficulty": "IN",
-    "rating": 15,
+    "rating": 13.1,
     "mapId": 1000,
     "mapName": "训练回环",
     "startGold": 150,
@@ -5179,7 +5258,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-6",
     "contributor": "",
     "difficulty": "AT",
-    "rating": 17,
+    "rating": 15.7,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 250,
@@ -5393,7 +5472,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     ]
   },
   {
-    "rating": 10,
+    "rating": 11.2,
     "contributor": "",
     "lives": 20,
     "specialEnemyConfig": {
@@ -5546,7 +5625,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "mapName": "?????"
   },
   {
-    "rating": 14,
+    "rating": 13.8,
     "contributor": "",
     "lives": 16,
     "specialEnemyConfig": {
@@ -5750,7 +5829,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-7",
     "contributor": "",
     "difficulty": "IN",
-    "rating": 16,
+    "rating": 15.3,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 100,
@@ -5940,7 +6019,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-7",
     "contributor": "hebscyf",
     "difficulty": "AT",
-    "rating": 18,
+    "rating": 16.4,
     "mapId": 10,
     "mapName": "交错回环",
     "startGold": 1000,
@@ -6101,7 +6180,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-8",
     "contributor": "",
     "difficulty": "EZ",
-    "rating": 11,
+    "rating": 13.2,
     "mapId": 18,
     "mapName": "Z",
     "startGold": 1200,
@@ -6369,7 +6448,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-8",
     "contributor": "",
     "difficulty": "HD",
-    "rating": 16,
+    "rating": 15.5,
     "mapId": 18,
     "mapName": "Z",
     "startGold": 1500,
@@ -6719,7 +6798,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-8",
     "contributor": "",
     "difficulty": "IN",
-    "rating": 17,
+    "rating": 15.9,
     "mapId": 18,
     "mapName": "Z",
     "startGold": 230,
@@ -6980,7 +7059,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "2-8",
     "contributor": "",
     "difficulty": "AT",
-    "rating": 17,
+    "rating": 15.2,
     "mapId": 18,
     "mapName": "Z",
     "startGold": 1000,
@@ -7395,12 +7474,12 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "3-1",
     "contributor": "",
     "difficulty": "EZ",
-    "rating": 9,
+    "rating": 11.4,
     "mapId": 11,
     "mapName": "双入口合流",
     "startGold": 750,
     "lives": 15,
-    "autoStartFirstWave": false,
+    "autoStartFirstWave": true,
     "firstWaveDelaySec": 0.8,
     "waves": [
       {
@@ -7525,12 +7604,12 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "3-1",
     "contributor": "",
     "difficulty": "HD",
-    "rating": 14,
+    "rating": 14.4,
     "mapId": 12,
     "mapName": "双线并进",
     "startGold": 1150,
     "lives": 10,
-    "autoStartFirstWave": false,
+    "autoStartFirstWave": true,
     "firstWaveDelaySec": 0.8,
     "waves": [
       {
@@ -7729,7 +7808,7 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "levelName": "3-1",
     "contributor": "",
     "difficulty": "IN",
-    "rating": 16,
+    "rating": 15.8,
     "mapId": 12,
     "mapName": "双线并进",
     "startGold": 140,

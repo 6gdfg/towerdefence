@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BALANCE_LAB_LEVEL_DRAFTS } from '../src/td/balanceDraft.generated';
 import { getLevelSpecForDifficulty, hasLevelDifficultyDraft, LEVELS, MONSTER_BASE_STATS } from '../src/td/levels';
@@ -7,6 +8,7 @@ import { MAPS } from '../src/td/maps';
 import { hasWonLevel, useTDStore } from '../src/td/store';
 import { ELEMENT_ITEM_IDS, LEVEL_UNLOCK_REQUIREMENTS, PLANT_ITEM_IDS } from '../shared/unlocks';
 import { CURRENT_RELEASE } from '../shared/releaseNotes';
+import { formatLevelDraftSource, formatLevelRating, parseRatingText, readLevelDraftSource } from '../shared/balanceLabDraft';
 
 const draft = BALANCE_LAB_LEVEL_DRAFTS.find(value => value.sourceLevelId === 'L15' && value.difficulty === 'AT')!;
 const level = LEVELS.find(value => value.id === 'L15')!;
@@ -15,7 +17,7 @@ test('the 2-7 AT submission preserves its metadata and all five wave configurati
   assert.ok(draft);
   assert.deepEqual({ ...draft, waves: undefined }, {
     sourceLevelId: 'L15', levelNumber: 15, levelName: '2-7', contributor: 'hebscyf',
-    difficulty: 'AT', rating: 18, mapId: 10, mapName: '交错回环', startGold: 1000,
+    difficulty: 'AT', rating: 16.4, mapId: 10, mapName: '交错回环', startGold: 1000,
     lives: 20, autoStartFirstWave: true, firstWaveDelaySec: 0.8, waves: undefined,
     atModeConfig: { type: 'normal' },
     specialEnemyConfig: { enabled: true, type: 'charityAmbassador', chance: 0.1 },
@@ -34,6 +36,26 @@ test('the 2-7 AT submission preserves its metadata and all five wave configurati
   ]);
 });
 
+test('campaign ratings have one decimal and only 2-7 AT exceeds 15.9', () => {
+  const source = readFileSync('src/td/balanceDraft.generated.ts', 'utf8');
+  assert.equal(Array.from(source.matchAll(/^    "rating": \d+\.\d,\r?$/gm)).length, BALANCE_LAB_LEVEL_DRAFTS.length);
+  assert.deepEqual(BALANCE_LAB_LEVEL_DRAFTS.filter(entry => entry.rating > 15.9)
+    .map(entry => [entry.sourceLevelId, entry.difficulty, entry.rating]), [['L15', 'AT', 16.4]]);
+  assert.equal(formatLevelRating(17.9, false), '17');
+  assert.equal(formatLevelRating(9), '9.0');
+});
+
+test('submission code preserves a numeric trailing zero and validates the original rating spelling', () => {
+  const source = formatLevelDraftSource({ ...draft, rating: 9, contributor: '"rating": 9.7' });
+  const parsed = readLevelDraftSource(source);
+  assert.equal(parsed.draft.rating, 9);
+  assert.equal(parsed.ratingText, '9.0');
+  assert.equal(parseRatingText(parsed.ratingText), 9);
+  for (const invalid of ['9', '9.', '0.9', '9.00', '9e0', '9,0']) assert.equal(parseRatingText(invalid), null);
+  assert.equal(parseRatingText(readLevelDraftSource(source.replace('"rating": 9.0', '"rating": 9')).ratingText), null);
+  assert.equal(readLevelDraftSource(source.replace('"rating": 9.0', '"rating": 9.0, "rating": 10.0')).ratingText, null);
+});
+
 test('the runtime resolves 2-7 AT without changing its other three difficulties', () => {
   assert.ok(['EZ', 'HD', 'IN', 'AT'].every(difficulty => hasLevelDifficultyDraft(level, difficulty as 'EZ' | 'HD' | 'IN' | 'AT')));
   const runtime = getLevelSpecForDifficulty(level, 'AT');
@@ -46,7 +68,7 @@ test('the runtime resolves 2-7 AT without changing its other three difficulties'
   assert.deepEqual(runtime.atModeConfig, { type: 'normal' });
   assert.deepEqual(runtime.specialEnemyConfig, draft.specialEnemyConfig);
   assert.deepEqual(runtime.unlockRewards, ['fourLeafClover']);
-  assert.equal(getLevelDifficultyRatings('L15', 15).AT, 18);
+  assert.equal(getLevelDifficultyRatings('L15', 15).AT, 16.4);
   assert.equal(getLevelSpecForDifficulty(level, 'EZ').contributor, undefined);
 });
 

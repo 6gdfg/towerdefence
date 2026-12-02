@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { createId, ensurePlayer, ensureTables, getSql } from './_db.js';
 import { getAuthPlayerId } from './_auth.js';
 import { getErrorMessage } from './_errors.js';
+import { formatLevelDraftSource, parseRatingText, RATING_FORMAT_ERROR, readLevelDraftSource } from '../shared/balanceLabDraft.js';
 
 const DAILY_SUBMISSION_LIMIT = 10;
 const MAX_LEVEL_NAME_LENGTH = 120;
@@ -25,55 +26,18 @@ function readText(value: unknown, maxLength: number) {
   return value.trim().slice(0, maxLength);
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
 function extractSubmissionDraft(source: string) {
-  const declaration = /export\s+const\s+BALANCE_LAB_LEVEL_DRAFT\b/.exec(source);
-  if (!declaration) return null;
-  const equalsIndex = source.indexOf('=', declaration.index);
-  const rootIndex = equalsIndex >= 0 ? source.indexOf('{', equalsIndex + 1) : -1;
-  if (rootIndex < 0) return null;
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = rootIndex; index < source.length; index += 1) {
-    const char = source[index];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-    if (char === '{') depth += 1;
-    if (char !== '}') continue;
-    depth -= 1;
-    if (depth !== 0) continue;
-    try {
-      const parsed: unknown = JSON.parse(source.slice(rootIndex, index + 1));
-      return isRecord(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  try { return readLevelDraftSource(source); } catch { return null; }
 }
 
 function buildSubmissionCode(draft: Record<string, unknown>, contributor: string) {
-  const attributedDraft = { ...draft, contributor };
-  return `import type { BalanceLabLevelDraft } from './BalanceLabPage';\n\nexport const BALANCE_LAB_LEVEL_DRAFT: BalanceLabLevelDraft = ${JSON.stringify(attributedDraft, null, 2)};\n`;
+  return formatLevelDraftSource({ ...draft, rating: draft.rating, contributor });
 }
 
 function attributeSubmissionCode(source: unknown, contributor: string) {
   if (typeof source !== 'string') return '';
-  const draft = extractSubmissionDraft(source);
-  return draft ? buildSubmissionCode(draft, contributor) : source;
+  const parsed = extractSubmissionDraft(source);
+  return parsed ? buildSubmissionCode(parsed.draft, contributor) : source;
 }
 
 function hasAdminAccess(value: unknown) {
@@ -111,12 +75,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (rawSubmissionCode.length > MAX_CODE_LENGTH) {
         return res.status(400).json({ error: 'level submission is too large' });
       }
-      const submittedDraft = extractSubmissionDraft(rawSubmissionCode);
+      const parsed = extractSubmissionDraft(rawSubmissionCode);
+      const submittedDraft = parsed?.draft;
       const levelName = readText(submittedDraft?.levelName, MAX_LEVEL_NAME_LENGTH);
       const difficulty = readText(submittedDraft?.difficulty, MAX_DIFFICULTY_LENGTH);
       if (!levelName || !['EZ', 'HD', 'IN', 'AT'].includes(difficulty) || !submittedDraft) {
         return res.status(400).json({ error: 'invalid level submission' });
       }
+      const rating = parseRatingText(parsed?.ratingText);
+      if (rating == null || rating !== submittedDraft.rating) return res.status(400).json({ error: RATING_FORMAT_ERROR });
 
       const accountRows = await sql`SELECT username FROM user_accounts WHERE player_id=${playerId} LIMIT 1`;
       const submitterUsername = readText(accountRows[0]?.username, 64) || 'unknown';

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { formatLevelRating } from '../../shared/balanceLabDraft';
 import type { DifficultyCode } from './levelRatings';
 import type { ShapeType } from './types';
 import { MONSTER_LABELS } from './appConfig';
@@ -27,6 +28,7 @@ type LevelIntroProps = {
 export default function LevelIntro({ metadata, monsters, phase, onCoverComplete, onExitComplete, onRevealComplete }: LevelIntroProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
+  const rating = formatLevelRating(metadata.rating, false);
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -64,7 +66,7 @@ export default function LevelIntro({ metadata, monsters, phase, onCoverComplete,
             <p title={metadata.subtitle}>{metadata.subtitle}</p>
           </div>
           <div className={`intro-difficulty intro-difficulty-${metadata.difficulty.toLowerCase()}`}>
-            <span className={`intro-rating${String(metadata.rating).length > 2 ? ' intro-rating-wide' : ''}`}>{metadata.rating}</span>
+            <span className={`intro-rating${rating.length > 2 ? ' intro-rating-wide' : ''}`}>{rating}</span>
             <span className="intro-difficulty-label">{metadata.difficulty}</span>
           </div>
         </div>

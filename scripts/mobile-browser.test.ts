@@ -966,13 +966,22 @@ for (const mode of ['lab', 'labPhantom']) {
     try {
       assert.equal(await page.getByRole('button', { name: '选卡', exact: true }).count(), 0);
       assert.equal(await page.locator('.lab-mode-card').count(), mode === 'labPhantom' ? 10 : 6);
+      const rating = page.getByLabel('当前定数', { exact: true });
+      assert.equal(await rating.inputValue(), '18.0');
+      await rating.fill('9');
+      await page.getByRole('button', { name: '保存并应用', exact: true }).click();
+      assert.match(await page.locator('.lab-status').textContent(), /必须填写一位小数/);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('td-balance-lab-config-v2')!).ratingInput), '18.0');
+      await rating.fill('9.0');
       await page.getByRole('button', { name: '导出配置', exact: true }).click();
       const source = await page.locator('.lab-export-textarea').inputValue();
+      assert.match(source, /"rating": 9\.0,/);
       assert.equal(source.includes('cardSelect'), false);
       assert.equal(source.includes('monsterLevelMultiplier'), false);
       assert.ok(source.includes('"level": 123'));
       await page.getByRole('button', { name: '测试当前配置', exact: true }).click();
       const config = await page.evaluate(() => (window as any).__labTestConfig);
+      assert.equal(config.difficultyRatings.AT, 9);
       assert.deepEqual(config.atModeConfig, mode === 'labPhantom' ? { type: 'phantom', phantom: { subMode: 'normal' } } : { type: 'normal' });
       assert.equal(config.waves[0].groups[0].level, 123);
       assert.deepEqual(errors, []);

@@ -421,13 +421,13 @@ test('dandelion burst inherits attached-element projectile effects', () => {
   assert.ok(projectiles.every(projectile => projectile.burnDamagePerSec === 5 && projectile.burnDuration === 4));
 });
 
-test('2-7 EZ and HD drafts follow the rating-to-level limits and end with a gap boss', () => {
+test('2-7 EZ and HD drafts use the revised ratings and end with a high-level boss', () => {
   const ez = BALANCE_LAB_LEVEL_DRAFTS.find(draft => draft.sourceLevelId === 'L15' && draft.difficulty === 'EZ')!;
   const hd = BALANCE_LAB_LEVEL_DRAFTS.find(draft => draft.sourceLevelId === 'L15' && draft.difficulty === 'HD')!;
   assert.equal(ez.levelName, '2-7');
-  assert.equal(ez.rating, 10);
+  assert.equal(ez.rating, 11.2);
   assert.equal(hd.levelName, '2-7');
-  assert.equal(hd.rating, 14);
+  assert.equal(hd.rating, 13.8);
   assert.equal(ez.waves.length, 6);
   assert.equal(hd.waves.length, 7);
   const ordinaryMax = (draft: typeof ez) => Math.max(...draft.waves.flatMap(wave => wave.groups.filter(group => !group.isBoss).map(group => group.level)));

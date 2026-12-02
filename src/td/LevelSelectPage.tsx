@@ -6,6 +6,7 @@ import { MAPS } from './maps';
 import { getAllStars, getAtClearSync, getMaxStarSync } from './progress';
 import { resolveUnlockItemLabel } from './labels';
 import { getLevelDifficultyRatings, type DifficultyCode } from './levelRatings';
+import { formatLevelRating } from '../../shared/balanceLabDraft';
 import type { ChallengeId } from './ChallengeSelectPage';
 import { getCoreDifficultyUnlockStar, getPlayableDifficulty, isAtDifficultyUnlocked } from './levelUnlockLogic';
 
@@ -158,7 +159,7 @@ export default function LevelSelectPage({
                       title={difficultyLocked ? '通关上一关对应或更高难度后解锁' : undefined}
                     >
                       <span className="phigros-diff-content">
-                        <span className="phigros-diff-rating">{missingDifficultyDraft ? '-' : ratings[diff.label]}</span>
+                        <span className="phigros-diff-rating">{missingDifficultyDraft ? '-' : formatLevelRating(ratings[diff.label], false)}</span>
                         <span className="phigros-diff-label">{diff.label}</span>
                       </span>
                     </button>
@@ -173,7 +174,7 @@ export default function LevelSelectPage({
                     aria-pressed={selectedDifficulty === 'AT'}
                   >
                     <span className="phigros-diff-content">
-                      <span className="phigros-diff-rating">{ratings.AT}</span>
+                      <span className="phigros-diff-rating">{formatLevelRating(ratings.AT, false)}</span>
                       <span className="phigros-diff-label">AT</span>
                     </span>
                   </button>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { DEFAULT_UNLOCKED_ITEMS } from '../../shared/unlocks';
-import type { BalanceLabLevelDraft } from '../../shared/balanceLabDraft';
+import { formatLevelDraftSource, formatLevelRating, parseRatingText, RATING_FORMAT_ERROR, readLevelDraftSource, type BalanceLabLevelDraft } from '../../shared/balanceLabDraft';
 export type { BalanceLabLevelDraft } from '../../shared/balanceLabDraft';
 import { ELEMENT_TYPES, MONSTER_LABELS, PLANT_TYPES } from './appConfig';
 import { getLevelSpecForDifficulty, LEVELS, MONSTER_BASE_STATS } from './levels';
@@ -25,6 +25,7 @@ export type BalanceLabConfig = {
   autoStartFirstWave: boolean;
   firstWaveDelaySec: number;
   difficultyRatings: LevelDifficultyRatings;
+  ratingInput?: string;
   towerLevels: TowerLevelMap;
   waves: WaveDef[];
   atModeConfig?: AtModeConfig;
@@ -310,7 +311,7 @@ function createConfigFromLevel(levelIndex: number, difficulty?: DifficultyCode):
     ? difficulty
     : available[0]?.code ?? 'EZ';
   if (targetDifficulty === 'AT' && typeof ratings.AT !== 'number') {
-    ratings.AT = Math.max(1, Math.round((ratings.IN ?? 15) + 1));
+    ratings.AT = Math.min(15.9, (ratings.IN ?? 15) + 1);
   }
   const level = getLevelSpecForDifficulty(baseLevel, targetDifficulty);
   const waves = level.waves.length > 0 ? level.waves : createDefaultWaves();
@@ -426,10 +427,6 @@ function createConfigFromDraft(draft: BalanceLabLevelDraft, current: BalanceLabC
   };
 }
 
-function buildExportSource(config: BalanceLabConfig) {
-  return `import type { BalanceLabLevelDraft } from './BalanceLabPage';\n\nexport const BALANCE_LAB_LEVEL_DRAFT: BalanceLabLevelDraft = ${JSON.stringify(buildLevelDraft(config), null, 2)};\n`;
-}
-
 function createDefaultGroup(): WaveGroup {
   return { type: 'circle', count: 10, interval: 0.4, level: 1 };
 }
@@ -486,36 +483,6 @@ function normalizePastedWaves(value: unknown): WaveDef[] | null {
   return waves.length > 0 ? waves : null;
 }
 
-function extractDraftObjectFromSource(source: string): unknown {
-  const declaration = /export\s+const\s+BALANCE_LAB_LEVEL_DRAFT\b/.exec(source);
-  if (!declaration) throw new Error('没有找到 BALANCE_LAB_LEVEL_DRAFT');
-  const equalsIndex = source.indexOf('=', declaration.index);
-  const rootIndex = equalsIndex >= 0 ? source.indexOf('{', equalsIndex + 1) : -1;
-  if (rootIndex < 0) throw new Error('没有找到关卡对象');
-
-  let depth = 0;
-  let inString = false;
-  let escaped = false;
-  for (let index = rootIndex; index < source.length; index += 1) {
-    const char = source[index];
-    if (inString) {
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === '"') inString = false;
-      continue;
-    }
-    if (char === '"') {
-      inString = true;
-      continue;
-    }
-    if (char === '{') depth += 1;
-    if (char !== '}') continue;
-    depth -= 1;
-    if (depth === 0) return JSON.parse(source.slice(rootIndex, index + 1)) as unknown;
-  }
-  throw new Error('关卡对象没有正确结束');
-}
-
 function normalizeImportedDraft(value: unknown): BalanceLabLevelDraft | null {
   if (!isRecord(value)) return null;
   const sourceLevelId = typeof value.sourceLevelId === 'string' ? value.sourceLevelId.trim() : '';
@@ -562,7 +529,9 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
   const draftRating = getDraftRating(config);
   const selectedMap = MAPS.find(map => map.id === config.mapId);
   const selectedMapPathCount = Math.max(1, countMapPaths(selectedMap));
-  const exportSource = useMemo(() => buildExportSource(config), [config]);
+  const ratingText = config.ratingInput ?? formatLevelRating(draftRating);
+  const validRating = parseRatingText(ratingText) === draftRating;
+  const exportSource = useMemo(() => validRating ? formatLevelDraftSource(buildLevelDraft(config)) : '', [config, validRating]);
   const isAtEditing = config.targetDifficulty === 'AT';
   const atModeConfig = isAtEditing ? normalizeAtModeConfig(config.atModeConfig) : createDefaultAtModeConfig('normal');
   const atModeType = atModeConfig.type;
@@ -574,9 +543,9 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
   const whackAMolePlants = atModeConfig.whackAMole?.plants ?? DEFAULT_WHACK_A_MOLE_PLANTS;
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    window.localStorage.setItem(LAB_STORAGE_KEY, JSON.stringify(config));
-  }, [config]);
+    if (typeof window === 'undefined' || !validRating) return;
+    window.localStorage.setItem(LAB_STORAGE_KEY, JSON.stringify({ ...config, ratingInput: ratingText }));
+  }, [config, ratingText, validRating]);
 
   const updateConfig = (patch: Partial<BalanceLabConfig>) => {
     setConfig(current => ({ ...current, ...patch }));
@@ -606,10 +575,12 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
     });
   };
 
-  const updateRating = (value: number) => {
+  const updateRating = (text: string) => {
+    const value = parseRatingText(text);
     setConfig(current => ({
       ...current,
-      difficultyRatings: {
+      ratingInput: text,
+      difficultyRatings: value == null ? current.difficultyRatings : {
         ...current.difficultyRatings,
         [current.targetDifficulty]: value,
       },
@@ -905,6 +876,7 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
   };
 
   const copyExport = async () => {
+    if (!validRating) { setSaveStatus(RATING_FORMAT_ERROR); return; }
     try {
       await navigator.clipboard.writeText(exportSource);
       setSaveStatus('已复制导出内容');
@@ -914,6 +886,7 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
   };
 
   const submitCurrentLevel = async () => {
+    if (!validRating) { setSaveStatus(RATING_FORMAT_ERROR); return; }
     const token = getToken();
     if (!token) {
       setSaveStatus('提交关卡需要先登录账号');
@@ -947,12 +920,13 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
   };
 
   const saveToLocalDraftFile = async () => {
+    if (!validRating) { setSaveStatus(RATING_FORMAT_ERROR); return; }
     setSaveStatus('保存中...');
     try {
       const response = await fetch('/__td_lab_save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft: buildLevelDraft(config) }),
+        body: JSON.stringify({ draft: buildLevelDraft(config), ratingText }),
       });
       if (!response.ok) {
         throw new Error(await response.text());
@@ -961,8 +935,8 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
       const keyText = data.key ? ` ${data.key}` : '';
       const countText = typeof data.count === 'number' ? `，共 ${data.count} 份配置` : '';
       setSaveStatus(`已保存并应用${keyText}${countText}：${data.file ?? 'src/td/balanceDraft.generated.ts'}`);
-    } catch {
-      setSaveStatus('当前环境不能直接写文件，已生成导出内容');
+    } catch (error: unknown) {
+      setSaveStatus(`保存失败：${getErrorMessage(error, '当前环境不能直接写文件')}`);
       setExportOpen(true);
     }
   };
@@ -998,12 +972,15 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
     setImporting(true);
     setSaveStatus('正在解析并写入草稿...');
     try {
-      const draft = normalizeImportedDraft(extractDraftObjectFromSource(importSource));
+      const { draft: imported, ratingText } = readLevelDraftSource(importSource);
+      const rating = parseRatingText(ratingText);
+      if (rating == null || rating !== imported.rating) throw new Error(RATING_FORMAT_ERROR);
+      const draft = normalizeImportedDraft(imported);
       if (!draft) throw new Error('关卡、难度、地图或波次配置无效');
       const response = await fetch('/__td_lab_save', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ draft }),
+        body: JSON.stringify({ draft, ratingText }),
       });
       if (!response.ok) throw new Error(await response.text());
       const data = await response.json() as { key?: string; count?: number };
@@ -1027,7 +1004,7 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
             <h1>平衡实验室</h1>
           </div>
           <div className="button-row">
-            <button onClick={() => onStartTest(config)} className="action-button primary">测试当前配置</button>
+            <button onClick={() => validRating ? onStartTest(config) : setSaveStatus(RATING_FORMAT_ERROR)} className="action-button primary">测试当前配置</button>
             <button onClick={saveToLocalDraftFile} className="action-button">保存并应用</button>
             <button onClick={loadCurrentDraft} className="action-button">读取已保存配置</button>
             {import.meta.env.DEV && <button onClick={() => setImportOpen(open => !open)} className="action-button">导入投稿代码</button>}
@@ -1092,7 +1069,7 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
           </label>
           <label className="lab-field">
             <span>当前定数</span>
-            <input className="lab-input" type="number" value={draftRating} onChange={event => updateRating(readNumber(event.target.value, draftRating))} />
+            <input className="lab-input" type="text" inputMode="decimal" value={ratingText} aria-invalid={!validRating} placeholder="9.0" onChange={event => updateRating(event.target.value)} />
           </label>
         </div>
         <div className="lab-difficulty-picker">
@@ -1108,13 +1085,13 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
                 className={`lab-target-card rating-${item.code.toLowerCase()} ${active ? 'is-active' : ''}`}
               >
                 <span>{item.label}</span>
-                <strong>{available ? rating : '-'}</strong>
+                <strong>{available ? formatLevelRating(rating) : '-'}</strong>
               </button>
             );
           })}
         </div>
         <div className="lab-draft-summary">
-          当前编辑：第 {selectedLevelIndex + 1} 关 / {config.levelName} / {config.targetDifficulty}{draftRating}
+          当前编辑：第 {selectedLevelIndex + 1} 关 / {config.levelName} / {config.targetDifficulty} {validRating ? ratingText : '-'}
         </div>
         <div className="lab-pool-title">通关解锁</div>
         <div className="lab-pool-grid">
