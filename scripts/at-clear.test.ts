@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function payload(extra: Partial<CloudProgress> = {}): CloudProgress {
-  return { coins: 0, magicKeys: 0, diamonds: 0, shards: {}, plantShards: {}, elementShards: {},
+  return { coins: 0, diamonds: 0, shards: {}, plantShards: {}, elementShards: {},
     towerLevels: {}, chests: [], unlockedItems: [], ...extra };
 }
 
@@ -96,9 +96,9 @@ test('the AT tile and level summary show CLEAR for a saved AT clear', () => {
   const level = LEVELS[index];
   hydrateCloudProgressCache(payload({ stars: { [level.id]: 3 }, fullHealthClears: { [level.id]: true }, atClears: { [level.id]: true } }));
   const markup = renderToStaticMarkup(createElement(LevelSelectPage, {
-    unlocked: LEVELS.length, magicKeys: 0, starSel: { [index]: 'AT' }, challengeSel: {},
+    unlocked: LEVELS.length, starSel: { [index]: 'AT' }, challengeSel: {},
     unlockedItemsSet: new Set<string>(), chapterId: getChapterForLevelIndex(index).id,
-    onBack() {}, onSelectDifficulty() {}, onOpenChallengeConfig() {}, onStartLevel() {}, onUnlockLevel() {},
+    onBack() {}, onSelectDifficulty() {}, onOpenChallengeConfig() {}, onStartLevel() {},
   }));
   assert.match(markup, /phigros-diff-tile diff-at[^"<]*is-cleared/);
   assert.match(markup, /AT CLEAR/);
@@ -111,9 +111,9 @@ test('prior 2-7 IN full-health records unlock the new AT, show its contributor a
   hydrateCloudProgressCache(payload({ stars: { L15: 3 }, fullHealthClears: { L15: true } }));
   assert.equal(isAtDifficultyUnlocked(LEVELS, index), true);
   const markup = renderToStaticMarkup(createElement(LevelSelectPage, {
-    unlocked: LEVELS.length, magicKeys: 0, starSel: { [index]: 'AT' }, challengeSel: {},
+    unlocked: LEVELS.length, starSel: { [index]: 'AT' }, challengeSel: {},
     unlockedItemsSet: new Set<string>(), chapterId: 2,
-    onBack() {}, onSelectDifficulty() {}, onOpenChallengeConfig() {}, onStartLevel() {}, onUnlockLevel() {},
+    onBack() {}, onSelectDifficulty() {}, onOpenChallengeConfig() {}, onStartLevel() {},
   }));
   assert.ok(markup.includes('Provided by hebscyf'));
   assert.ok(markup.includes('通关AT可获得四叶草'));

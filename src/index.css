@@ -462,16 +462,6 @@ input {
   padding-block: 24px;
 }
 
-.level-key-pill {
-  background: rgba(15, 23, 42, 0.88);
-  border-color: rgba(15, 23, 42, 0.18);
-  color: #ffffff;
-}
-
-.level-key-pill span {
-  color: rgba(255, 255, 255, 0.68);
-}
-
 .phigros-level-list {
   display: flex;
   flex-direction: column;
@@ -730,7 +720,6 @@ input {
 }
 
 .phigros-play-button,
-.phigros-unlock-button,
 .phigros-challenge-button {
   min-height: 38px;
   border-radius: 6px;
@@ -762,11 +751,6 @@ input {
   background: rgba(100, 116, 139, 0.52);
   color: rgba(255, 255, 255, 0.78);
   cursor: not-allowed;
-}
-
-.phigros-unlock-button {
-  background: #f59e0b;
-  color: #111827;
 }
 
 .phigros-challenge-row {
@@ -1236,6 +1220,34 @@ input {
   border: 1px solid rgba(203, 213, 225, 0.62);
   background: rgba(248, 250, 252, 0.64);
 }
+
+.lab-restrictions,
+.lab-restriction-body {
+  display: grid;
+  gap: 8px;
+}
+
+.lab-restriction-body {
+  padding: 8px 0;
+}
+
+.lab-restriction-row {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lab-restriction-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-align: left;
+}
+
+.lab-restriction-value { width: min(100%, 220px); }
+
+.lab-restrictions .lab-pool-chip { grid-template-columns: auto minmax(0, 1fr); }
 
 .lab-pool-title {
   margin: 12px 0 8px;
@@ -1988,7 +2000,7 @@ input {
 .game-fullscreen-dialog h2 { font-size: 17px; line-height: 1.3; }
 .game-fullscreen-dialog header button { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 6px; background: #f3f4f6; color: #4b5563; }
 .game-fullscreen-dialog p, .game-fullscreen-dialog li { font-size: 13px; line-height: 1.6; }
-.game-fullscreen-dialog ol { padding-left: 20px; margin-top: 10px; }
+.game-fullscreen-dialog :is(ol, ul) { padding-left: 20px; margin-top: 10px; overflow-wrap: anywhere; }
 .game-fullscreen-dialog li + li { margin-top: 5px; }
 .game-fullscreen-dialog li svg { vertical-align: middle; }
 .game-fullscreen-dialog footer { display: flex; justify-content: flex-end; margin-top: 16px; }
@@ -2357,8 +2369,7 @@ input {
     flex: 1 1 136px;
   }
 
-  .phigros-play-button,
-  .phigros-unlock-button {
+  .phigros-play-button {
     flex: 1;
   }
 }

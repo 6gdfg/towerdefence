@@ -105,10 +105,6 @@ export default function HubPage({
             <strong>{hub?.coins ?? '-'}</strong>
           </div>
           <div className="metric-pill">
-            <span>神奇钥匙</span>
-            <strong>{hub?.magicKeys ?? 0}</strong>
-          </div>
-          <div className="metric-pill">
             <span>钻石</span>
             <strong>{hub?.diamonds ?? 0}</strong>
           </div>

@@ -3,7 +3,7 @@ import { createId, ensurePlayer, ensureTables, getSql } from './_db.js';
 import { getAuthPlayerId } from './_auth.js';
 import { ApiError, getErrorMessage } from './_errors.js';
 import { getChestRewardConfig, MAX_CHEST_INVENTORY, type ChestType } from '../shared/rewards.js';
-import { NON_UPGRADEABLE_PLANT_ITEMS, PLANT_ITEM_IDS } from '../shared/unlocks.js';
+import { DEFAULT_UNLOCKED_ITEMS, NON_UPGRADEABLE_PLANT_ITEMS, PLANT_ITEM_IDS } from '../shared/unlocks.js';
 
 const BASE_PLOTS = 8;
 const PLOT_UNLOCK_COST = 2000;
@@ -16,6 +16,7 @@ const MAX_LUCK_SHARD_LEVEL = 11;
 const UPGRADEABLE_PLANTS = PLANT_ITEM_IDS.filter(
   item => !(NON_UPGRADEABLE_PLANT_ITEMS as readonly string[]).includes(item),
 );
+const UPGRADEABLE_PLANT_IDS = new Set<string>(UPGRADEABLE_PLANTS);
 
 type GardenRow = {
   plant_seeds?: number | string;
@@ -42,8 +43,11 @@ function getRequiredPlayerId(req: VercelRequest, res: VercelResponse) {
   return playerId;
 }
 
-function randomItem<T>(items: readonly T[]) {
-  return items[Math.floor(Math.random() * items.length)];
+async function getOwnedPlantPool(playerId: string): Promise<string[]> {
+  const sql = getSql();
+  const rows = await sql`SELECT item_id FROM unlocked_items WHERE player_id=${playerId} AND unlocked=TRUE`;
+  const owned = new Set<string>([...DEFAULT_UNLOCKED_ITEMS, ...rows.map(row => String(row.item_id))]);
+  return UPGRADEABLE_PLANTS.filter(plant => owned.has(plant));
 }
 
 function randomChestType(): ChestType {
@@ -70,7 +74,8 @@ async function gardenPayload(playerId: string) {
   const sql = getSql();
   const [gardenRows, plotRows, walletRows, chestCountRows] = await Promise.all([
     sql`SELECT plant_seeds, chest_seeds, unlocked_plots, efficiency_level, luck_level FROM player_garden WHERE player_id=${playerId}`,
-    sql`SELECT plot_index, seed_type, target_item, planted_at, ready_at FROM garden_plots WHERE player_id=${playerId} ORDER BY plot_index`,
+    sql`SELECT plot_index, seed_type, target_item, planted_at, ready_at FROM garden_plots
+      WHERE player_id=${playerId} ORDER BY plot_index`,
     sql`SELECT coins, diamonds, experience FROM player_wallet WHERE player_id=${playerId}`,
     sql`SELECT COUNT(*)::int AS count FROM chests WHERE player_id=${playerId}`,
   ]);
@@ -124,6 +129,8 @@ async function harvestPlots(playerId: string, plotIndex: number | null) {
   const selectedChests = chestPlots.slice(0, Math.max(0, MAX_CHEST_INVENTORY - Number(chestCountRows[0]?.count ?? 0)));
   const selected = [...plants, ...selectedChests];
   if (!selected.length) throw new ApiError(400, chestPlots.length ? 'CHEST_INVENTORY_FULL' : 'NO_READY_PLOTS');
+  const fallbackPool = plants.some(plot => !plot.target_item || !UPGRADEABLE_PLANT_IDS.has(plot.target_item))
+    ? await getOwnedPlantPool(playerId) : [];
   const luck = Math.max(1, Math.min(MAX_LUCK_LEVEL, Number(gardenRows[0]?.luck_level ?? 1)));
   const shards: Record<string, number> = {};
   let recycledSeeds = 0;
@@ -131,7 +138,9 @@ async function harvestPlots(playerId: string, plotIndex: number | null) {
   const rewards = selected.map(plot => {
     const base = { index: Number(plot.plot_index), plantedAt: String(plot.planted_at) };
     if (plot.seed_type === 'plant') {
-      const targetItem = plot.target_item || randomItem(UPGRADEABLE_PLANTS);
+      const targetItem = plot.target_item && UPGRADEABLE_PLANT_IDS.has(plot.target_item)
+        ? plot.target_item
+        : fallbackPool[Math.floor(Math.random() * fallbackPool.length)];
       const amount = rollPlantShardCount(luck);
       const recycled = Math.random() < (49 + luck) / 100 ? 1 : 0;
       shards[targetItem] = (shards[targetItem] ?? 0) + amount;
@@ -253,6 +262,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       const seedColumn = seedType === 'plant' ? 'plant_seeds' : 'chest_seeds';
       const baseGrowSeconds = seedType === 'plant' ? PLANT_GROW_SECONDS : CHEST_GROW_SECONDS;
+      const plantPool = seedType === 'plant' ? await getOwnedPlantPool(playerId) : [];
       // Both single and bulk planting lock the same garden row. Debit only the
       // plots actually inserted, so concurrent requests cannot waste seeds.
       const results = await sql.transaction(tx => [
@@ -277,7 +287,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             UPDATE player_garden SET ${seedColumn}=${seedColumn} - (SELECT COUNT(*) FROM planted), updated_at=NOW()
             WHERE player_id=$1 AND EXISTS (SELECT 1 FROM planted) RETURNING player_id
           ) SELECT plot_index FROM planted ORDER BY plot_index`,
-        [playerId, seedType, plotIndex, baseGrowSeconds, JSON.stringify(UPGRADEABLE_PLANTS), MAX_EFFICIENCY_LEVEL]),
+        [playerId, seedType, plotIndex, baseGrowSeconds, JSON.stringify(plantPool), MAX_EFFICIENCY_LEVEL]),
       ]) as [GardenRow[], { plot_index: number | string }[]];
       const garden = results[0][0];
       if (!garden || (plotIndex !== null && plotIndex >= Number(garden.unlocked_plots ?? BASE_PLOTS))) {

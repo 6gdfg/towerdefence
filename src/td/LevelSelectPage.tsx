@@ -13,7 +13,6 @@ import { getCoreDifficultyUnlockStar, getPlayableDifficulty, isAtDifficultyUnloc
 type LevelSelectPageProps = {
   localPlaytest?: boolean;
   unlocked: number;
-  magicKeys: number;
   starSel: Record<number, DifficultyCode>;
   challengeSel: Record<number, ChallengeId[]>;
   unlockedItemsSet: Set<string>;
@@ -22,7 +21,6 @@ type LevelSelectPageProps = {
   onSelectDifficulty: (levelIndex: number, difficulty: DifficultyCode) => void;
   onOpenChallengeConfig: (levelIndex: number) => void;
   onStartLevel: (levelIndex: number, difficulty?: DifficultyCode) => void;
-  onUnlockLevel: (levelId: string, levelName: string) => void;
 };
 
 const CORE_DIFFICULTIES = [
@@ -34,7 +32,6 @@ const CORE_DIFFICULTIES = [
 export default function LevelSelectPage({
   localPlaytest = false,
   unlocked,
-  magicKeys,
   starSel,
   challengeSel,
   unlockedItemsSet,
@@ -43,7 +40,6 @@ export default function LevelSelectPage({
   onSelectDifficulty,
   onOpenChallengeConfig,
   onStartLevel,
-  onUnlockLevel,
 }: LevelSelectPageProps) {
   const allStars = getAllStars();
   const chapter = getChapterById(chapterId);
@@ -63,10 +59,6 @@ export default function LevelSelectPage({
             <h1>{chapter.name}</h1>
           </div>
           <div className="button-row">
-            <div className="metric-pill level-key-pill" style={{ minWidth: 108 }}>
-              <span>神奇钥匙</span>
-              <strong>{magicKeys}</strong>
-            </div>
             <button onClick={onBack} className="action-button">返回章节</button>
           </div>
         </div>
@@ -200,15 +192,6 @@ export default function LevelSelectPage({
                     {isLocked ? 'LOCKED' : `START ${selectedLabel}`}
                   </button>
                 </div>
-                {progressLocked && !missingLevelDraft && magicKeys > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => onUnlockLevel(L.id, L.name)}
-                    className="phigros-unlock-button"
-                  >
-                    UNLOCK
-                  </button>
-                )}
               </div>
             </article>
           );

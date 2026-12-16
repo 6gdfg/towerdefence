@@ -1,99 +1,17 @@
-import type { MapSpec } from './maps';
-import { countMapPaths } from './mapPath';
-import { ElementType, PlantType, ShapeType, WaveDef, WaveGroup } from './types';
+import type { ShapeType, WaveDef, WaveGroup } from './types';
 import { ENDLESS_MODE_ENEMIES_PER_WAVE, ENDLESS_MODE_SPAWN_INTERVAL } from '../../shared/endless';
 export * from '../../shared/endless';
 
 const FUN_MODE_SHAPES = ['circle', 'triangle', 'square', 'healer', 'evilSniper', 'rager', 'igniter', 'armored', 'iceShell', 'freezer', 'taunter', 'purifier', 'angryWriter', 'bunker', 'windShield', 'windEye', 'armorRepairer'] as const;
 const FUN_MODE_INITIAL_WAVES = 1;
 const ENDLESS_MODE_BASE_SHAPES: ShapeType[] = ['circle', 'triangle', 'square', 'healer', 'evilSniper', 'rager', 'summoner', 'igniter', 'armored', 'iceShell', 'taunter', 'purifier', 'angryWriter', 'windShield', 'armorRepairer'];
-const RANDOM_MODE_SHAPES: ShapeType[] = ['circle', 'triangle', 'square', 'healer', 'evilSniper', 'rager', 'summoner', 'igniter', 'armored', 'iceShell', 'freezer', 'taunter', 'purifier', 'angryWriter', 'bunker', 'windShield', 'windEye', 'armorRepairer'];
-const RANDOM_MODE_SHAPE_MULTIPLIER: Partial<Record<ShapeType, number>> = {
-  square: 0.65,
-  healer: 0.55,
-  evilSniper: 0.45,
-  rager: 0.6,
-  summoner: 0.5,
-  armored: 0.55,
-  iceShell: 0.5,
-  taunter: 0.5,
-  purifier: 0.6,
-  angryWriter: 0.7,
-  bunker: 0.28,
-  windShield: 0.6,
-  windEye: 0.38,
-  armorRepairer: 0.55,
-};
 
-export type FunModeType = 'test' | 'endless' | 'random';
+export type FunModeType = 'test' | 'endless';
 
 export const FUN_MODE_LABELS: Record<FunModeType, string> = {
   test: '测试模式',
   endless: '无尽模式',
-  random: '随机模式',
 };
-
-export const RANDOM_MODE_PLANT_COUNT = { min: 3, max: 7 };
-export const RANDOM_MODE_ELEMENT_COUNT = { min: 3, max: 5 };
-export const RANDOM_MODE_LEVEL_RANGE = { min: 3, max: 10 };
-export const RANDOM_MODE_START_GOLD_RANGE = { min: 1000, max: 3000 };
-export const RANDOM_MODE_LIVES_RANGE = { min: 18, max: 30 };
-const RANDOM_MODE_WAVE_COUNT = { min: 4, max: 10 };
-
-export const getRandomInt = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
-
-export const pickRandomUnique = <T,>(source: readonly T[], count: number): T[] => {
-  const pool = [...source];
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  return pool.slice(0, Math.min(count, pool.length));
-};
-
-export function buildRandomModeWaves(map: MapSpec): WaveDef[] {
-  const totalWaves = getRandomInt(RANDOM_MODE_WAVE_COUNT.min, RANDOM_MODE_WAVE_COUNT.max);
-  const pathCount = Math.max(1, countMapPaths(map));
-  const baseLevelSeed = getRandomInt(18, 40);
-  const waves: WaveDef[] = [];
-
-  for (let w = 0; w < totalWaves; w++) {
-    const groups: WaveGroup[] = [];
-    const groupCount = getRandomInt(2, 4);
-    for (let g = 0; g < groupCount; g++) {
-      const shape = RANDOM_MODE_SHAPES[getRandomInt(0, RANDOM_MODE_SHAPES.length - 1)];
-      const level = baseLevelSeed + getRandomInt(0, 6) + w * getRandomInt(2, 4);
-      const reward = 8 + Math.floor(level / 8) + g;
-      const baseCount = getRandomInt(18, 60) + w * getRandomInt(1, 4);
-      const shapeFactor = RANDOM_MODE_SHAPE_MULTIPLIER[shape] ?? 1;
-      const adjustedCount = Math.max(3, Math.round(baseCount * shapeFactor));
-      const interval = Math.max(0.12, Number((0.45 - w * 0.02 - g * 0.01 + Math.random() * 0.12).toFixed(2)));
-      if (pathCount > 1) {
-        const perPath = Math.max(3, Math.floor(adjustedCount / pathCount));
-        for (let p = 0; p < pathCount; p++) {
-          groups.push({
-            type: shape,
-            count: perPath,
-            interval,
-            level,
-            reward,
-            pathId: p,
-          });
-        }
-      } else {
-        groups.push({
-          type: shape,
-          count: adjustedCount,
-          interval,
-          level,
-          reward,
-        });
-      }
-    }
-    waves.push({ groups });
-  }
-  return waves;
-}
 
 export function createFunModeWave(waveNumber: number): WaveDef {
   const isBoss = waveNumber % 10 === 0;
@@ -194,5 +112,3 @@ export function createEndlessModeWave(waveNumber: number, random: () => number =
 export function buildInitialEndlessWaves(): WaveDef[] {
   return [createEndlessModeWave(1)];
 }
-
-export type RandomTowerLevels = Partial<Record<PlantType | `element:${ElementType}`, number>>;

@@ -195,7 +195,7 @@ export default function GardenPage({ onBack }: GardenPageProps) {
                   {!plot && <span className="garden-soil" aria-hidden="true" />}
                   {plot?.seedType === 'plant' && <span className="garden-growth plant" aria-hidden="true" />}
                   {plot?.seedType === 'chest' && <span className="garden-growth chest" aria-hidden="true" />}
-                  <strong>{!plot ? '空地' : plot.seedType === 'plant' ? resolveUnlockItemLabel(plot.targetItem ?? '') : '宝箱'}</strong>
+                  <strong>{!plot ? '空地' : plot.seedType === 'chest' ? '宝箱' : plot.targetItem ? resolveUnlockItemLabel(plot.targetItem) : '植物种子'}</strong>
                   {plot && <span>{ready ? '收获' : formatRemaining(remaining)}</span>}
                 </button>
               );

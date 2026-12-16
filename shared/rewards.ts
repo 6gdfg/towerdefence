@@ -17,7 +17,6 @@ export type ChestRewardConfig = {
   unlockSeconds: number;
   coins: RewardRange;
   shardRolls: RewardRange;
-  magicKeyChance: number;
 };
 
 export type RepeatClearChestRewardConfig = {
@@ -61,25 +60,21 @@ export const CHEST_REWARD_CONFIG: Record<ChestType, ChestRewardConfig> = {
     unlockSeconds: 30 * 60,
     coins: { min: 100, max: 300 },
     shardRolls: { min: 4, max: 8 },
-    magicKeyChance: 0.02,
   },
   rare: {
     unlockSeconds: 60 * 60,
     coins: { min: 300, max: 900 },
     shardRolls: { min: 8, max: 16 },
-    magicKeyChance: 0.05,
   },
   epic: {
     unlockSeconds: 2 * 60 * 60,
     coins: { min: 800, max: 2000 },
     shardRolls: { min: 18, max: 32 },
-    magicKeyChance: 0.1,
   },
   legendary: {
     unlockSeconds: 2 * 60 * 60,
     coins: { min: 4000, max: 10000 },
     shardRolls: { min: 90, max: 160 },
-    magicKeyChance: 0.2,
   },
 };
 

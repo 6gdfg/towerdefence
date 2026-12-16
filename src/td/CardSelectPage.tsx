@@ -10,6 +10,7 @@ type CardSelectPageProps = {
   maxPlants: number;
   maxElements: number;
   towerLevels?: TowerLevelMap;
+  allowEmptyPlants?: boolean;
   onBack: () => void;
   onConfirm: (plants: PlantType[], elements: ElementType[]) => void | Promise<void>;
 };
@@ -25,10 +26,11 @@ export default function CardSelectPage({
   maxPlants,
   maxElements,
   towerLevels,
+  allowEmptyPlants = false,
   onBack,
   onConfirm,
 }: CardSelectPageProps) {
-  const defaultPlants = useMemo(() => plantOptions.slice(0, Math.max(1, maxPlants)), [maxPlants, plantOptions]);
+  const defaultPlants = useMemo(() => plantOptions.slice(0, maxPlants), [maxPlants, plantOptions]);
   const defaultElements = useMemo(() => elementOptions.slice(0, Math.max(0, maxElements)), [elementOptions, maxElements]);
   const [selectedPlants, setSelectedPlants] = useState<PlantType[]>(defaultPlants);
   const [selectedElements, setSelectedElements] = useState<ElementType[]>(defaultElements);
@@ -76,7 +78,7 @@ export default function CardSelectPage({
             <button onClick={onBack} disabled={starting} className="action-button">返回</button>
             <button
               onClick={confirm}
-              disabled={starting || selectedPlants.length === 0}
+              disabled={starting || (!allowEmptyPlants && selectedPlants.length === 0)}
               className="action-button primary"
             >
               {starting ? '开始中...' : '开始'}

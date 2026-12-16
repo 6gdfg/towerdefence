@@ -331,6 +331,39 @@ test('2-7 EZ, HD and IN settle progress, rewards and fractional challenges toget
   assert.equal((await db.query(`SELECT * FROM campaign_clear_claims WHERE player_id='a'`)).rows.length, 3);
 });
 
+test('restricted AT checks the selected cards and requires the configured final sun before rewarding a clear', options, async () => {
+  const { BALANCE_LAB_LEVEL_DRAFTS: drafts } = await server.ssrLoadModule('/src/td/balanceDraft.generated.ts') as {
+    BALANCE_LAB_LEVEL_DRAFTS: typeof BALANCE_LAB_LEVEL_DRAFTS;
+  };
+  const draft = drafts.find(draft => draft.sourceLevelId === 'L13' && draft.difficulty === 'AT')!;
+  const originalMode = draft.atModeConfig;
+  draft.atModeConfig = { type: 'restricted', restrictions: {
+    bannedPlants: ['sunflower'], maxPlantCards: 1, maxElementCards: 0, minEndSun: 600,
+  } };
+  try {
+    await db.exec(`INSERT INTO player_progress(player_id,level_id,max_star,in_full_health_clear) VALUES ('a','L13',3,TRUE)`);
+    const start = { action: 'startCampaignRun', levelId: 'L13', difficulty: 'AT' };
+    const missing = await request(progress, start);
+    assert.equal(missing.status, 400);
+    const banned = await request(progress, { ...start, cards: { plants: ['sunflower'], elements: [] } });
+    assert.equal(banned.status, 400);
+    draft.atModeConfig.restrictions!.fixedCards = { plants: ['sunflower', 'cactus'], elements: ['fire'] };
+    const outsidePool = await request(progress, { ...start, cards: { plants: ['bottleGrass'], elements: [] } });
+    assert.equal(outsidePool.status, 400);
+    const opened = await request(progress, { ...start, cards: { plants: ['cactus'], elements: [] } });
+    assert.equal(opened.status, 200);
+    await db.exec(`UPDATE campaign_runs SET started_at=NOW()-INTERVAL '1 day' WHERE player_id='a'`);
+    const clear = { action: 'setStar', runId: opened.data.runId, endLives: draft.lives, wavesCleared: draft.waves.length };
+    assert.equal((await request(progress, { ...clear, endSun: 599 })).status, 400);
+    assert.equal((await db.query(`SELECT completed FROM campaign_runs WHERE player_id='a'`)).rows[0].completed, false);
+    const completed = await request(progress, { ...clear, endSun: 600 });
+    assert.equal(completed.status, 200);
+    assert.equal(completed.data.atCleared, true);
+  } finally {
+    draft.atModeConfig = originalMode;
+  }
+});
+
 test('retries return the exact campaign reward once even after a later difficulty clear', options, async () => {
   const body = await campaignBody('L15','EZ',['halfHealth']);
   const first = await request(progress, body);
@@ -529,6 +562,41 @@ test('concurrent skipping and crafting consume currency or materials once',optio
   assert.equal((await db.query(`SELECT * FROM chests WHERE chest_type='legendary'`)).rows.length,1);
 });
 
+test('new plant seeds grow owned plants and previously planted crops keep their rewards', options, async () => {
+  await db.exec(`INSERT INTO player_garden(player_id,plant_seeds) VALUES ('a',8);
+    INSERT INTO unlocked_items(player_id,item_id,unlocked) VALUES
+      ('a','cactus',TRUE),('a','pumpkinHead',TRUE),('a','element:fire',TRUE),('a','rocket',FALSE),('b','machineGun',TRUE);
+    INSERT INTO garden_plots(player_id,plot_index,seed_type,target_item,ready_at) VALUES
+      ('a',0,'plant','rocket',NOW()-INTERVAL '1 hour'),
+      ('a',1,'plant','machineGun',NOW()-INTERVAL '1 hour'),
+      ('a',2,'plant','cactus',NOW()-INTERVAL '1 hour');
+    SELECT setseed(0.5);`);
+  const owned = new Set(['sunflower', 'bottleGrass', 'cactus']);
+  const single = await request(garden, { action: 'plant', plotIndex: 3, seedType: 'plant' });
+  assert.equal(single.status, 200);
+  const batch = await request(garden, { action: 'plantAll', seedType: 'plant' });
+  assert.equal(batch.status, 200);
+  assert.equal(batch.data.plantingSummary.plantedCount, 4);
+  const planted = batch.data.plots.filter((plot: { index: number }) => plot.index >= 3);
+  assert.ok(planted.every((plot: { targetItem: string }) => owned.has(plot.targetItem)));
+  assert.ok(planted.some((plot: { targetItem: string }) => plot.targetItem === 'cactus'));
+  assert.equal(batch.data.plots[0].targetItem, 'rocket');
+  assert.equal(batch.data.plots[1].targetItem, 'machineGun');
+  assert.equal(batch.data.plots[2].targetItem, 'cactus');
+
+  const harvested = await request(garden, { action: 'harvest', plotIndex: 0 });
+  assert.equal(harvested.status, 200);
+  assert.equal(harvested.data.harvest.targetItem, 'rocket');
+  const harvestedBatch = await request(garden, { action: 'harvestAll' });
+  assert.equal(harvestedBatch.status, 200);
+  assert.equal(harvestedBatch.data.harvestSummary.harvestedCount, 2);
+  assert.equal(harvestedBatch.data.harvestSummary.chestCount, 0);
+  assert.ok(harvestedBatch.data.harvestSummary.shards.cactus >= 1);
+  assert.ok(harvestedBatch.data.harvestSummary.shards.machineGun >= 1);
+  assert.deepEqual((await db.query(`SELECT tower_type FROM inventory_shards WHERE player_id='a' ORDER BY tower_type`)).rows
+    .map(row => row.tower_type), ['cactus', 'machineGun', 'rocket']);
+});
+
 test('single and bulk harvests share atomic consumption and preserve immature crops',options,async()=>{
   await db.exec(`INSERT INTO player_garden(player_id) VALUES ('a');
     INSERT INTO garden_plots(player_id,plot_index,seed_type,target_item,ready_at) VALUES
@@ -591,6 +659,23 @@ test('study retirement removes legacy records and keeps current game tasks and w
   assert.equal(current.data.daily[0].claimed, true);
   for (const taskId of ['levelClear', 'chestOpen']) {
     assert.equal((await request(tasks, { action: 'claim', taskId })).data.claimedReward.coins, 500);
+  }
+});
+
+test('retiring magic keys removes the balance and keeps previous level unlock records', options, async () => {
+  const migration = DATABASE_MIGRATIONS.find(item => item.id === '023_remove_magic_keys')!;
+  await db.exec(`ALTER TABLE player_wallet ADD COLUMN magic_keys INTEGER DEFAULT 4;
+    INSERT INTO player_progress(player_id,level_id,max_star) VALUES ('a','L4',0);`);
+  try {
+    for (const statement of migration.statements) await db.exec(statement);
+    assert.equal((await db.query(`SELECT * FROM player_wallet WHERE player_id='a'`)).rows[0].magic_keys, undefined);
+    const response = await request(progress);
+    assert.equal(response.status, 200);
+    assert.equal(response.data.magicKeys, undefined);
+    assert.equal(response.data.stars.L4, 0);
+    assert.equal((await request(progress, { action: 'unlockWithKey', levelId: 'L5' })).status, 400);
+  } finally {
+    for (const statement of migration.statements) await db.exec(statement);
   }
 });
 

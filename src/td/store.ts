@@ -1,12 +1,12 @@
 import { create } from 'zustand';
-import { TDState, WaveDef, Enemy, Tower, Projectile, PlantType, ElementType, ElementCast, GameMode, TowerLevelMap, LabOverrides, ShapeType, SpawnCursor, AtModeConfig, ConveyorItem, SunPickup, PlantCover, SpecialEnemyConfig, WindWall } from './types';
+import { TDState, WaveDef, Enemy, Tower, Projectile, PlantType, ElementType, ElementCast, GameMode, TowerLevelMap, LabOverrides, ShapeType, SpawnCursor, AtModeConfig, ConveyorItem, SunPickup, PlantCover, SpecialEnemyConfig, WindWall, type CardLoadout } from './types';
 import { Position } from '../types/game';
 import { getDistance, MAP_CONFIG } from '../config/mapConfig';
 import { MONSTER_BASE_STATS, DIFFICULTY_CONFIG } from './levels';
 import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG, DEFAULT_PLANT_COLOR, DEFAULT_BULLET_COLOR, SUNFLOWER_ELEMENT_BLOCKLIST, computePlantStats, getPlantRuntimeConfig, type BasePlantConfig } from './plants';
 import { ELEMENT_SINGLE_USE_COOLDOWN } from './config';
 import { normalizeMapPaths } from './mapPath';
-import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, getAtBaseModeType, isPhantomAtMode } from './atMode';
+import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, getAtBaseModeType, getAtRestrictions, getRestrictedCardLevels, getRestrictedCardPool, isPhantomAtMode, isPlantAtPlacementLimit } from './atMode';
 import { MAPS, getPlantGrid, isPositionCoveredByRoad, type MapSpec } from './maps';
 import { ENDLESS_MODE_WAVE_GAP } from '../../shared/endless';
 
@@ -934,8 +934,12 @@ function markSunCollected(pickup: SunPickup, gameTime: number): SunPickup {
   };
 }
 
-export function hasWonLevel(state: Pick<TDState, 'mode' | 'lives' | 'isWaveActive' | 'waveIndex' | 'waves'>) {
+export function hasFinishedWaves(state: Pick<TDState, 'mode' | 'lives' | 'isWaveActive' | 'waveIndex' | 'waves'>) {
   return state.mode !== 'endless' && state.lives > 0 && !state.isWaveActive && state.waveIndex >= state.waves.length;
+}
+
+export function hasWonLevel(state: Parameters<typeof hasFinishedWaves>[0] & Partial<Pick<TDState, 'gold' | 'atModeConfig'>>) {
+  return hasFinishedWaves(state) && (state.gold ?? 0) >= (getAtRestrictions(state.atModeConfig)?.minEndSun ?? 0);
 }
 
 function countComboKill(enemy: Enemy): number {
@@ -959,7 +963,29 @@ export interface TDStore extends TDState {
   upgradeHammer: () => void;
   update: (dt: number) => void;
   resetTD: () => void;
-  loadLevel: (level: { startGold:number; lives:number; waves: WaveDef[] }, map: { path: Position[] | Position[][]; size:{w:number;h:number}; roadWidthCells:number; plantGrid: Position[] }, opts?: { autoStartFirstWave?: boolean; firstWaveDelaySec?: number; towerLevels?: TowerLevelMap; allowedPlants?: PlantType[]; allowedElements?: ElementType[]; mode?: GameMode; lifeBonusPerWave?: number; endlessWaveFactory?: (waveNumber: number) => WaveDef; labOverrides?: LabOverrides | null; atModeConfig?: AtModeConfig | null; specialEnemyConfig?: SpecialEnemyConfig | null; maxLives?: number; disableKillRewards?: boolean; killRewardOverride?: number | null; disableSkySun?: boolean }) => void;
+  loadLevel: (
+    level: { startGold: number; lives: number; waves: WaveDef[] },
+    map: { path: Position[] | Position[][]; size: { w: number; h: number }; roadWidthCells: number; plantGrid: Position[] },
+    opts?: {
+      autoStartFirstWave?: boolean;
+      firstWaveDelaySec?: number;
+      towerLevels?: TowerLevelMap;
+      allowedPlants?: PlantType[];
+      allowedElements?: ElementType[];
+      selectedCards?: CardLoadout;
+      disableElements?: boolean;
+      mode?: GameMode;
+      lifeBonusPerWave?: number;
+      endlessWaveFactory?: (waveNumber: number) => WaveDef;
+      labOverrides?: LabOverrides | null;
+      atModeConfig?: AtModeConfig | null;
+      specialEnemyConfig?: SpecialEnemyConfig | null;
+      maxLives?: number;
+      disableKillRewards?: boolean;
+      killRewardOverride?: number | null;
+      disableSkySun?: boolean;
+    },
+  ) => void;
   togglePause: () => void;
 }
 
@@ -1111,6 +1137,16 @@ export const useTDStore = create<TDStore>((set, get) => ({
     const paths = normalizeMapPaths(map.path);
     const activeMap = MAPS.find(candidate => candidate.path === map.path);
     const atModeConfig = opts?.atModeConfig ?? null;
+    const restrictions = getAtRestrictions(atModeConfig);
+    const owned = {
+      plants: opts?.allowedPlants ?? INITIAL_TD_STATE.availablePlants,
+      elements: opts?.allowedElements ?? INITIAL_TD_STATE.availableElements,
+    };
+    const pool = getRestrictedCardPool(restrictions, owned, opts?.disableElements);
+    const selectedCards = restrictions?.maxPlantCards != null || restrictions?.maxElementCards != null
+      ? opts?.selectedCards : undefined;
+    const plants = selectedCards ? selectedCards.plants.filter(plant => pool.plants.includes(plant)) : pool.plants;
+    const elements = selectedCards ? selectedCards.elements.filter(element => pool.elements.includes(element)) : pool.elements;
     const conveyorInterval = getConveyorInterval(atModeConfig);
 
     set({
@@ -1137,8 +1173,8 @@ export const useTDStore = create<TDStore>((set, get) => ({
       sunPickups: [],
       elementCooldowns: {},
       plantCooldowns: {},
-      availablePlants: opts?.allowedPlants ? [...opts.allowedPlants] : [...INITIAL_TD_STATE.availablePlants],
-      availableElements: opts?.allowedElements ? [...opts.allowedElements] : [...INITIAL_TD_STATE.availableElements],
+      availablePlants: plants.slice(0, restrictions?.maxPlantCards),
+      availableElements: elements.slice(0, restrictions?.maxElementCards),
       atModeConfig,
       specialEnemyConfig: opts?.specialEnemyConfig ?? null,
       conveyorQueue: [],
@@ -1154,7 +1190,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       isWaveActive: false,
       nextWaveStartTime: opts?.autoStartFirstWave ? (0 + (opts.firstWaveDelaySec ?? 0.8)) : null,
       spawnCursor: null,
-      towerLevelMap: opts?.towerLevels || {},
+      towerLevelMap: getRestrictedCardLevels(opts?.towerLevels ?? {}, restrictions, owned),
       labOverrides: opts?.labOverrides ?? null,
       mode: opts?.mode ?? 'campaign',
       lifeBonusPerWave: opts?.lifeBonusPerWave ?? 0,
@@ -1169,12 +1205,12 @@ export const useTDStore = create<TDStore>((set, get) => ({
     const state = get();
     const base = getPlantRuntimeConfig(type as PlantType, state.labOverrides);
     if (!base) return;
-    if (!state.availablePlants.includes(type)) return;
+    if (!state.availablePlants.includes(type) || isPlantAtPlacementLimit(state, type)) return;
     const cost = base.cost;
     if (state.gold < cost) return;
     const cooldownReadyAt = state.plantCooldowns[type] ?? 0;
     if (cooldownReadyAt > state.gameTime) return;
-    const placementCooldown = base.placementCooldown ?? 0;
+    const placementCooldown = getAtRestrictions(state.atModeConfig)?.plantCooldownSec ?? base.placementCooldown ?? 0;
     const nextPlantCooldowns = placementCooldown > 0
       ? { ...state.plantCooldowns, [type]: state.gameTime + placementCooldown }
       : state.plantCooldowns;
@@ -1268,7 +1304,8 @@ export const useTDStore = create<TDStore>((set, get) => ({
       const targetTower = towers[targetIndex];
 
       if (targetTower.element) {
-        if (targetTower.element.type !== elementType) return;
+        const maxLevel = getAtRestrictions(state.atModeConfig)?.maxLevel;
+        if (targetTower.element.type !== elementType || (maxLevel != null && targetTower.element.level >= maxLevel)) return;
         targetTower.element = {
           ...targetTower.element,
           level: targetTower.element.level + 1,
@@ -2757,7 +2794,8 @@ export const useTDStore = create<TDStore>((set, get) => ({
     });
 
     set({
-      running: lives > 0,
+      running: lives > 0 && !(getAtRestrictions(atModeConfig)?.minEndSun != null
+        && hasFinishedWaves({ mode, lives, isWaveActive, waveIndex, waves })),
       gameTime,
       enemies,
       towers,

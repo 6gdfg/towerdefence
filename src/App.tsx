@@ -30,11 +30,11 @@ import { MAPS, getPlantGrid, SPIRAL_MAP_ID } from './td/maps';
 import { fetchCloudProgress, getToken, clearAuth, markTutorialSeen, shouldShowTutorial } from './td/authProgress';
 import { clearCloudProgressCache, getUnlocked, setUnlocked as setUnlockedPersist, setStarCleared, hydrateCloudProgressCache, getUnlockedItems } from './td/progress';
 import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG } from './td/plants';
-import { AtModeConfig, ElementType, PlantType, ShapeType, TowerLevelMap } from './td/types';
-import { DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType, getConveyorItemLevel } from './td/atMode';
-import { abandonEndlessModeRun, acknowledgeReleaseAnnouncement, claimEndlessModeReward, craftLegendaryChest, deleteCloudAccount, getNextUnreadNotification, hasReadReleaseAnnouncement, markNotificationRead, openAllReadyChests, openChestReward, skipChestUnlock, startChestUnlock, startEndlessModeRun, unlockLevelWithKey, upgradeCloudTower } from './td/cloudApi';
+import { AtModeConfig, ElementType, PlantType, ShapeType, TowerLevelMap, type CardLoadout } from './td/types';
+import { DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType, getAtRestrictions, getConveyorItemLevel, getRestrictedCardLevels, getRestrictedCardPool } from './td/atMode';
+import { abandonEndlessModeRun, acknowledgeReleaseAnnouncement, claimEndlessModeReward, craftLegendaryChest, deleteCloudAccount, getNextUnreadNotification, hasReadReleaseAnnouncement, markNotificationRead, openAllReadyChests, openChestReward, skipChestUnlock, startChestUnlock, startEndlessModeRun, upgradeCloudTower } from './td/cloudApi';
 import { ELEMENT_TYPES, PLANT_TYPES } from './td/appConfig';
-import { buildInitialEndlessWaves, buildInitialFunWaves, buildRandomModeWaves, createEndlessModeWave, createFunModeWave, ENDLESS_MODE_FIRST_WAVE_DELAY, ENDLESS_MODE_LIVES, ENDLESS_MODE_MAX_ELEMENTS, ENDLESS_MODE_MAX_PLANTS, ENDLESS_MODE_SPECIAL_ENEMY_CHANCE, ENDLESS_MODE_START_GOLD, FUN_MODE_LABELS, getRandomInt, pickRandomUnique, RANDOM_MODE_ELEMENT_COUNT, RANDOM_MODE_LEVEL_RANGE, RANDOM_MODE_LIVES_RANGE, RANDOM_MODE_PLANT_COUNT, RANDOM_MODE_START_GOLD_RANGE, type FunModeType } from './td/funModes';
+import { buildInitialEndlessWaves, buildInitialFunWaves, createEndlessModeWave, createFunModeWave, ENDLESS_MODE_FIRST_WAVE_DELAY, ENDLESS_MODE_LIVES, ENDLESS_MODE_MAX_ELEMENTS, ENDLESS_MODE_MAX_PLANTS, ENDLESS_MODE_SPECIAL_ENEMY_CHANCE, ENDLESS_MODE_START_GOLD, FUN_MODE_LABELS, type FunModeType } from './td/funModes';
 import type { ChestReward, HubData, WinReward } from './td/appTypes';
 import { buildElementBookData, buildPlantBookData } from './td/bookData';
 import { getErrorMessage } from './td/errors';
@@ -64,6 +64,7 @@ type PendingCardSelect = {
   maxElements: number;
   towerLevels: TowerLevelMap;
   returnStage: Stage;
+  allowEmptyPlants?: boolean;
   onConfirm: (plants: PlantType[], elements: ElementType[]) => void | Promise<void>;
 };
 
@@ -72,6 +73,7 @@ type PendingLevelStart = {
   levelIndex: number;
   difficulty: DifficultyCode;
   challenges: ChallengeId[];
+  cards?: CardLoadout;
   metadata: IntroMetadata;
   monsters: ShapeType[];
 };
@@ -91,6 +93,7 @@ type PendingCampaignClear = {
   currentDifficulty: DifficultyCode;
   currentStar: 1 | 2 | 3;
   endLives: number;
+  endSun: number;
   wavesCleared: number;
   token: string | null;
 };
@@ -117,6 +120,19 @@ function getWhackAMolePlants(config: AtModeConfig): PlantType[] {
 
 function hasChallenge(challenges: ChallengeId[], id: ChallengeId) {
   return challenges.includes(id);
+}
+
+function getRestrictionCardOptions(config: AtModeConfig | null | undefined, owned: CardLoadout, towerLevels: TowerLevelMap, elementless = false) {
+  const rules = getAtRestrictions(config);
+  if (rules?.maxPlantCards == null && rules?.maxElementCards == null) return null;
+  const { plants: plantOptions, elements: elementOptions } = getRestrictedCardPool(rules, owned, elementless);
+  return {
+    plantOptions, elementOptions,
+    maxPlants: rules.maxPlantCards ?? plantOptions.length,
+    maxElements: rules.maxElementCards ?? elementOptions.length,
+    towerLevels: getRestrictedCardLevels(towerLevels, rules, owned),
+    allowEmptyPlants: true,
+  };
 }
 
 function App() {
@@ -298,7 +314,6 @@ function App() {
       const unlockedItems = Array.isArray(d.unlockedItems) && d.unlockedItems.length > 0 ? d.unlockedItems : [...DEFAULT_UNLOCKED_ITEMS];
       setHub({
         coins: d.coins ?? 0,
-        magicKeys: d.magicKeys ?? 0,
         diamonds: d.diamonds ?? 0,
         experience: d.experience ?? 0,
         shards: d.shards ?? {},
@@ -447,7 +462,6 @@ function App() {
           plantShards: data.plantShards || {},
           elementShards: data.elementShards || {},
           coins: data.coins || 0,
-          magicKeys: data.magicKeys || 0,
           plantSeeds: data.plantSeeds || 0,
           chestSeeds: data.chestSeeds || 0,
           chestType: data.chestType || 'common',
@@ -474,7 +488,6 @@ function App() {
           plantShards: data.plantShards || {},
           elementShards: data.elementShards || {},
           coins: data.coins || 0,
-          magicKeys: data.magicKeys || 0,
           plantSeeds: data.plantSeeds || 0,
           chestSeeds: data.chestSeeds || 0,
           chestType: data.chestType || 'multiple',
@@ -573,7 +586,7 @@ function App() {
 
 
 
-  const beginLevelWithChallenges = (idx: number, difficulty: DifficultyCode, challenges: ChallengeId[] = []) => {
+  const beginLevelWithChallenges = (idx: number, difficulty: DifficultyCode, challenges: ChallengeId[], cards?: CardLoadout) => {
     pendingCampaignClearRef.current = null;
     setCampaignRewardPending(false);
     setActiveFunMode(null);
@@ -610,8 +623,7 @@ function App() {
       ? Math.max(1, Math.ceil(selectedLevel.lives / 2))
       : selectedLevel.lives;
 
-    const finalizeLevelStart = (plants: PlantType[], elements: ElementType[]) => {
-      const challengeElements = elementlessChallenge ? [] : elements;
+    const finalizeLevelStart = () => {
       loadLevel(
         { startGold, lives: challengeStartLives, waves },
         { path: M.path, size: M.size, roadWidthCells: M.roadWidthCells, plantGrid },
@@ -619,8 +631,10 @@ function App() {
           autoStartFirstWave,
           firstWaveDelaySec,
           towerLevels,
-          allowedPlants: plants,
-          allowedElements: challengeElements,
+          allowedPlants,
+          allowedElements,
+          selectedCards: cards,
+          disableElements: elementlessChallenge,
           mode: atModeConfig ? 'at' : 'campaign',
           atModeConfig,
           specialEnemyConfig: selectedLevel.specialEnemyConfig,
@@ -675,7 +689,7 @@ function App() {
       });
     }
 
-    finalizeLevelStart(allowedPlants, allowedElements);
+    finalizeLevelStart();
   };
 
   const startLevel = (idx: number, difficultyOverride?: DifficultyCode | 1 | 2 | 3) => {
@@ -691,21 +705,38 @@ function App() {
     if (!MAPS.some(map => map.id === selectedLevel.mapId)) return;
     const rating = getLevelDifficultyRatings(L.id, idx + 1)[difficulty];
     if (typeof rating !== 'number') return;
-    clearTransitionTimers();
-    setPageTransition('idle');
-    setChallengeConfigLevelIndex(null);
-    levelStartBusyRef.current = true;
-    setLevelStartReady(false);
-    setLevelIntroPhase('covering');
-    setPendingLevelStart({
-      id: ++levelStartIdRef.current, levelIndex: idx, difficulty, challenges: [...(challengeSel[idx] ?? [])],
-      metadata: {
-        title: selectedLevel.name, subtitle: getChapterLevelLabel(idx),
-        contributor: selectedLevel.contributor?.trim() || 'admin', difficulty, rating,
-        tip: INTRO_TIPS[Math.floor(Math.random() * INTRO_TIPS.length)],
-      },
-      monsters: getIntroMonsters(selectedLevel.waves),
-    });
+    const challenges = [...(challengeSel[idx] ?? [])];
+    const playIntro = (cards?: CardLoadout) => {
+      clearTransitionTimers();
+      setPageTransition('idle');
+      setChallengeConfigLevelIndex(null);
+      levelStartBusyRef.current = true;
+      setLevelStartReady(false);
+      setLevelIntroPhase('covering');
+      setPendingLevelStart({
+        id: ++levelStartIdRef.current, levelIndex: idx, difficulty, challenges, cards,
+        metadata: {
+          title: selectedLevel.name, subtitle: getChapterLevelLabel(idx),
+          contributor: selectedLevel.contributor?.trim() || 'admin', difficulty, rating,
+          tip: INTRO_TIPS[Math.floor(Math.random() * INTRO_TIPS.length)],
+        },
+        monsters: getIntroMonsters(selectedLevel.waves),
+      });
+    };
+    const items = new Set(localPlaytest ? hub?.unlockedItems ?? DEFAULT_UNLOCKED_ITEMS : getUnlockedItems());
+    const cardOptions = getRestrictionCardOptions(
+      difficulty === 'AT' ? selectedLevel.atModeConfig : null,
+      { plants: PLANT_TYPES.filter(plant => items.has(plant)), elements: ELEMENT_TYPES.filter(element => items.has(`element:${element}`)) },
+      hub?.towerLevels ?? {},
+      hasChallenge(challenges, 'elementless'),
+    );
+    if (cardOptions) {
+      setPendingCardSelect({ ...cardOptions, title: `${selectedLevel.name} AT · 选卡`, returnStage: stage,
+        onConfirm: (plants, elements) => playIntro({ plants, elements }) });
+      navigateWithTransition('cardSelect');
+      return;
+    }
+    playIntro();
   };
 
   const confirmPendingLevelStart = async () => {
@@ -715,11 +746,11 @@ function App() {
     try {
       campaignRunRef.current = null;
       if (!localPlaytest) {
-        const started = await startCampaignModeRun(LEVELS[pending.levelIndex].id, pending.difficulty, pending.challenges);
+        const started = await startCampaignModeRun(LEVELS[pending.levelIndex].id, pending.difficulty, pending.challenges, pending.cards);
         if (getToken() !== token || levelStartIdRef.current !== pending.id || !levelStartBusyRef.current) return;
         campaignRunRef.current = { runId: started.runId, token };
       }
-      beginLevelWithChallenges(pending.levelIndex, pending.difficulty, pending.challenges);
+      beginLevelWithChallenges(pending.levelIndex, pending.difficulty, pending.challenges, pending.cards);
       setLevelStartReady(true);
     } catch (error) {
       if (getToken() !== token || levelStartIdRef.current !== pending.id) return;
@@ -758,7 +789,7 @@ function App() {
 
   const restartLevel = () => {
     if (levelIndex==null) return;
-    startLevel(levelIndex);
+    startLevel(levelIndex, currentDifficulty);
   };
 
   const startFunMode = useCallback((mode: FunModeType) => {
@@ -773,52 +804,6 @@ function App() {
       setLevelIndex(null);
       navigateWithTransition('playing');
     };
-
-    if (mode === 'random') {
-      if (MAPS.length === 0) {
-        alert('No map available for random mode');
-        return;
-      }
-      const randomMap = MAPS[Math.floor(Math.random() * MAPS.length)];
-      if (!randomMap) {
-        alert('Failed to pick a random map, please try again');
-        return;
-      }
-      const plantGrid = getPlantGrid(randomMap);
-      const allowedPlants = pickRandomUnique(
-        PLANT_TYPES,
-        getRandomInt(RANDOM_MODE_PLANT_COUNT.min, RANDOM_MODE_PLANT_COUNT.max),
-      );
-      const allowedElements = pickRandomUnique(
-        ELEMENT_TYPES,
-        getRandomInt(RANDOM_MODE_ELEMENT_COUNT.min, RANDOM_MODE_ELEMENT_COUNT.max),
-      );
-      const towerLevels: TowerLevelMap = {};
-      allowedPlants.forEach(plant => {
-        if (BASE_PLANTS_CONFIG[plant]?.upgradeable === false) return;
-        towerLevels[plant] = getRandomInt(RANDOM_MODE_LEVEL_RANGE.min, RANDOM_MODE_LEVEL_RANGE.max);
-      });
-      allowedElements.forEach(element => {
-        const key = `element:${element}` as const;
-        towerLevels[key] = getRandomInt(RANDOM_MODE_LEVEL_RANGE.min, RANDOM_MODE_LEVEL_RANGE.max);
-      });
-      const startGold = getRandomInt(RANDOM_MODE_START_GOLD_RANGE.min, RANDOM_MODE_START_GOLD_RANGE.max);
-      const lives = getRandomInt(RANDOM_MODE_LIVES_RANGE.min, RANDOM_MODE_LIVES_RANGE.max);
-      const waves = buildRandomModeWaves(randomMap);
-      loadLevel(
-        { startGold, lives, waves },
-        { path: randomMap.path, size: randomMap.size, roadWidthCells: randomMap.roadWidthCells, plantGrid },
-        {
-          autoStartFirstWave: false,
-          towerLevels,
-          allowedPlants,
-          allowedElements,
-          mode: 'random',
-        },
-      );
-      finalizeStart();
-      return;
-    }
 
     if (mode === 'endless') {
       const maps = MAPS.filter(map => map.id !== SPIRAL_MAP_ID);
@@ -956,7 +941,7 @@ function App() {
     let killRewardOverride: number | null = null;
     const towerLevels: TowerLevelMap = { ...config.towerLevels };
 
-    const finalizeLabStart = (plants: PlantType[], elements: ElementType[]) => {
+    const finalizeLabStart = (selectedCards?: CardLoadout) => {
       loadLevel(
         { startGold, lives: config.lives, waves: config.waves },
         { path: labMap.path, size: labMap.size, roadWidthCells: labMap.roadWidthCells, plantGrid },
@@ -964,8 +949,9 @@ function App() {
           autoStartFirstWave,
           firstWaveDelaySec,
           towerLevels,
-          allowedPlants: plants,
-          allowedElements: elements,
+          allowedPlants,
+          allowedElements,
+          selectedCards,
           mode: 'lab',
           atModeConfig,
           specialEnemyConfig: config.specialEnemyConfig,
@@ -1005,7 +991,17 @@ function App() {
       });
     }
 
-    finalizeLabStart(allowedPlants, allowedElements);
+    const cardOptions = getRestrictionCardOptions(atModeConfig, { plants: allowedPlants, elements: allowedElements }, towerLevels);
+    if (cardOptions) {
+      setPendingCardSelect({ ...cardOptions, title: `${config.levelName} AT · 测试选卡`, returnStage: 'lab',
+        onConfirm: (plants, elements) => {
+          setPendingCardSelect(null);
+          finalizeLabStart({ plants, elements });
+        } });
+      navigateWithTransition('cardSelect');
+      return;
+    }
+    finalizeLabStart();
   }, [loadLevel, navigateWithTransition]);
 
   const funModeLabel = activeFunMode ? FUN_MODE_LABELS[activeFunMode] : '';
@@ -1046,6 +1042,7 @@ function App() {
         difficulty: currentDifficulty,
         runId: pending.runId,
         endLives: pending.endLives,
+        endSun: pending.endSun,
         wavesCleared: pending.wavesCleared,
       });
       if (getToken() !== pending.token || pendingCampaignClearRef.current !== pending) return;
@@ -1060,7 +1057,7 @@ function App() {
       const totalUnlocks = Array.from(new Set(serverUnlocks));
       if (totalUnlocks.length > 0) {
         setHub(prev => {
-          const base = prev ?? { coins: 0, magicKeys: 0, diamonds: 0, shards: {}, plantShards: {}, elementShards: {}, towerLevels: {}, chests: [], unlockedItems: [...DEFAULT_UNLOCKED_ITEMS] };
+          const base = prev ?? { coins: 0, diamonds: 0, shards: {}, plantShards: {}, elementShards: {}, towerLevels: {}, chests: [], unlockedItems: [...DEFAULT_UNLOCKED_ITEMS] };
           const merged = new Set(base.unlockedItems ?? DEFAULT_UNLOCKED_ITEMS);
           totalUnlocks.forEach((item: string) => merged.add(item));
           return { ...base, unlockedItems: Array.from(merged) };
@@ -1140,10 +1137,10 @@ function App() {
       setWinReward({ coins: 0, message: '缺少有效对局记录，无法领取奖励。请重新开始关卡。' });
       return;
     }
-    const endLives = useTDStore.getState().lives;
+    const { lives: endLives, gold: endSun, wavesCleared } = useTDStore.getState();
     pendingCampaignClearRef.current = {
       runId: run.runId, levelIndex, currentDifficulty, currentStar, endLives,
-      wavesCleared: useTDStore.getState().wavesCleared ?? 0,
+      endSun, wavesCleared: wavesCleared ?? 0,
       token: getToken(),
     };
     setWinReward({ coins: 0, message: '正在保存通关记录并结算奖励...' });
@@ -1183,8 +1180,9 @@ function App() {
     }
   }, [endlessRunId, loadHub]);
 
-  const handleGameLose = useCallback(() => {
+  const handleGameLose = useCallback((reason?: string) => {
     useTDStore.setState({ running: false });
+    if (reason) setWinReward({ coins: 0, message: reason });
     setActiveChallengeRun(null);
     navigateWithTransition('lost');
     if (activeFunMode === 'endless') void settleEndlessReward();
@@ -1209,7 +1207,7 @@ function App() {
     setLocalPlaytest(true);
     const items = [...PLANT_TYPES, ...ELEMENT_TYPES.map(element => `element:${element}`)];
     setHub({
-      coins: 0, diamonds: 0, experience: 0, magicKeys: 0, shards: {}, plantShards: {}, elementShards: {}, chests: [],
+      coins: 0, diamonds: 0, experience: 0, shards: {}, plantShards: {}, elementShards: {}, chests: [],
       unlockedItems: items,
       towerLevels: Object.fromEntries(items.map(item => [item, 10])),
     });
@@ -1355,7 +1353,6 @@ function App() {
               <LevelSelectPage
                 localPlaytest={localPlaytest}
                 unlocked={localPlaytest ? LEVELS.length : unlocked}
-                magicKeys={hub?.magicKeys ?? 0}
                 starSel={starSel}
                 challengeSel={challengeSel}
                 unlockedItemsSet={unlockedItemsSet}
@@ -1364,16 +1361,6 @@ function App() {
                 onSelectDifficulty={(levelIdx, difficulty) => setStarSel(prev => ({ ...prev, [levelIdx]: difficulty }))}
                 onOpenChallengeConfig={(levelIdx) => setChallengeConfigLevelIndex(levelIdx)}
                 onStartLevel={startLevel}
-                onUnlockLevel={async (levelId, levelName) => {
-                  if (!confirm(`使用1把神奇钥匙解锁${levelName}？`)) return;
-                  try {
-                    await unlockLevelWithKey(levelId);
-                    await loadHub();
-                    alert('解锁成功！');
-                  } catch (e: unknown) {
-                    alert('解锁失败：' + getErrorMessage(e, '网络错误'));
-                  }
-                }}
               />
             )}
 
@@ -1385,6 +1372,7 @@ function App() {
                 maxPlants={pendingCardSelect.maxPlants}
                 maxElements={pendingCardSelect.maxElements}
                 towerLevels={pendingCardSelect.towerLevels}
+                allowEmptyPlants={pendingCardSelect.allowEmptyPlants}
                 onBack={() => {
                   const returnStage = pendingCardSelect.returnStage;
                   setPendingCardSelect(null);

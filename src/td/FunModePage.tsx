@@ -26,13 +26,6 @@ const modes: Array<{
     copy: '无尽防线',
     action: '选择卡组',
   },
-  {
-    id: 'random',
-    title: '随机模式',
-    copy: '（尚未完善）地图、阳光、植物、元素与波次都会随机生成。',
-    action: '立即开局',
-    primary: true,
-  },
 ];
 
 export default function FunModePage({ onBack, onStartMode, onOpenLab }: FunModePageProps) {

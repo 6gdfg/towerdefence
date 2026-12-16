@@ -3,7 +3,6 @@ import type { ElementType, PlantType } from './types';
 
 export type HubData = {
   coins: number;
-  magicKeys: number;
   diamonds: number;
   experience?: number;
   shards: Record<string, number>;
@@ -47,7 +46,6 @@ export type ChestReward = {
   plantShards: Record<string, number>;
   elementShards: Record<string, number>;
   coins: number;
-  magicKeys?: number;
   plantSeeds?: number;
   chestSeeds?: number;
   chestType: string;

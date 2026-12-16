@@ -53,12 +53,26 @@ export type PlantType = 'sunflower' | 'bottleGrass' | 'doubleBottleGrass' | 'fla
 export type ElementType = 'gold' | 'fire' | 'electric' | 'ice' | 'wind' | 'light';
 export type TowerLevelKey = PlantType | `element:${ElementType}`;
 export type TowerLevelMap = Partial<Record<TowerLevelKey, number>>;
+export type CardLoadout = { plants: PlantType[]; elements: ElementType[] };
 
-export type AtBaseModeType = 'normal' | 'conveyor' | 'lastStand' | 'flexible' | 'whackAMole';
+export type AtBaseModeType = 'normal' | 'conveyor' | 'lastStand' | 'flexible' | 'whackAMole' | 'restricted';
 export type AtModeType = AtBaseModeType | 'phantom';
 export type ConveyorItem =
   | { kind: 'plant'; id: PlantType; weight?: number }
   | { kind: 'element'; id: ElementType; weight?: number };
+
+export type AtRestrictions = {
+  fixedCards?: CardLoadout;
+  bannedPlants?: PlantType[];
+  bannedElements?: ElementType[];
+  maxLevel?: number;
+  maxPerPlant?: Partial<Record<PlantType, number>>;
+  maxTotalPlants?: number;
+  minEndSun?: number;
+  plantCooldownSec?: number;
+  maxPlantCards?: number;
+  maxElementCards?: number;
+};
 
 export type AtModeConfig = {
   type: AtModeType;
@@ -86,6 +100,7 @@ export type AtModeConfig = {
     plants: PlantType[];
     hammerBaseDamage: number;
   };
+  restrictions?: AtRestrictions;
 };
 
 export type SpecialEnemyType = 'charityAmbassador';
@@ -104,7 +119,7 @@ export type LabOverrides = {
 };
 
 export type TowerType = PlantType;
-export type GameMode = 'campaign' | 'at' | 'endless' | 'endlessTest' | 'random' | 'lab';
+export type GameMode = 'campaign' | 'at' | 'endless' | 'endlessTest' | 'lab';
 
 export interface Tower {
   id: string;

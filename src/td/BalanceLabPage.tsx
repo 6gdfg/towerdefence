@@ -12,6 +12,7 @@ import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, DEFAULT_WHACK_A_MOLE_PLANTS, getAtB
 import { getToken } from './authProgress';
 import { readApiJson } from './apiClient';
 import { getErrorMessage } from './errors';
+import RestrictionEditor, { normalizeRestrictions } from './RestrictionEditor';
 import type { AtBaseModeType, AtModeConfig, AtModeType, ConveyorItem, ElementType, PlantType, ShapeType, SpecialEnemyConfig, TowerLevelMap, WaveDef, WaveGroup } from './types';
 
 export type BalanceLabConfig = {
@@ -57,6 +58,7 @@ const AT_MODE_OPTIONS: Array<{ type: AtModeType; label: string }> = [
   { type: 'lastStand', label: '孤注一掷' },
   { type: 'flexible', label: '灵活多变' },
   { type: 'whackAMole', label: '打地鼠' },
+  { type: 'restricted', label: '限制模式' },
   { type: 'phantom', label: '神出鬼没' },
 ];
 
@@ -154,6 +156,7 @@ function normalizeUnlockRewards(value: unknown): string[] {
 }
 
 function createDefaultAtModeConfig(type: AtModeType = 'normal'): AtModeConfig {
+  if (type === 'restricted') return { type, restrictions: {} };
   if (type === 'phantom') {
     return { type, phantom: { subMode: 'normal' } };
   }
@@ -221,6 +224,8 @@ function normalizeAtModeConfig(config?: AtModeConfig | null): AtModeConfig {
   const identity = type === 'phantom'
     ? { type: 'phantom' as const, phantom: { subMode: baseType } }
     : { type: baseType };
+
+  if (baseType === 'restricted') return { ...identity, restrictions: normalizeRestrictions(config?.restrictions) };
 
   if (baseType === 'conveyor') {
     const conveyor = config?.conveyor ?? defaults.conveyor!;
@@ -1215,6 +1220,11 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
                 })}
               </div>
             </div>
+          )}
+
+          {atBaseModeType === 'restricted' && (
+            <RestrictionEditor key={config.sourceLevelId} rules={atModeConfig.restrictions ?? {}}
+              onChange={restrictions => updateAtModeConfig({ ...atModeConfig, restrictions })} />
           )}
 
           {atBaseModeType === 'flexible' && (

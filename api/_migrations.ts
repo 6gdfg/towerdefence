@@ -379,4 +379,9 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
           AND progress ?| ARRAY['browseSeen', 'weeklyBrowseSeen', 'browse', 'practice', 'weeklyBrowse', 'weeklyPractice', 'weeklyKey']::text[]`,
     ],
   },
+  {
+    id: '023_remove_magic_keys',
+    description: 'Remove the retired magic key balance',
+    statements: [`ALTER TABLE player_wallet DROP COLUMN IF EXISTS magic_keys`],
+  },
 ];

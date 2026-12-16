@@ -65,7 +65,6 @@ async function grantChestRewards(playerId: string, chests: ChestStatusRow[]) {
   const shards: Record<string, number> = {};
   const chestTypes: Record<ChestType, number> = { common: 0, rare: 0, epic: 0, legendary: 0 };
   let coins = 0;
-  let magicKeys = 0;
   let plantSeeds = 0;
   let chestSeeds = 0;
 
@@ -81,7 +80,6 @@ async function grantChestRewards(playerId: string, chests: ChestStatusRow[]) {
     const config = getChestRewardConfig(chestType);
     const storedCoins = Number(chest.coin_reward || 0);
     coins += storedCoins > 0 ? storedCoins : randInt(config.coins.min, config.coins.max);
-    magicKeys += Math.random() < config.magicKeyChance ? 1 : 0;
     plantSeeds += Math.random() < SEED_DROP_CHANCE[chestType]
       ? (chestType === 'legendary' ? randInt(3, 5) : 1)
       : 0;
@@ -121,23 +119,23 @@ async function grantChestRewards(playerId: string, chests: ChestStatusRow[]) {
         DELETE FROM chests WHERE player_id=$1::text AND chest_id IN (SELECT chest_id FROM eligible)
           AND (SELECT COUNT(*) FROM eligible)=$3::integer RETURNING chest_id
       ), credited AS (
-        UPDATE player_wallet SET coins=coins+$4::bigint, magic_keys=magic_keys+$5::integer, updated_at=NOW()
+        UPDATE player_wallet SET coins=coins+$4::bigint, updated_at=NOW()
         WHERE player_id=$1::text AND EXISTS (SELECT 1 FROM consumed) RETURNING player_id
       ), shards_saved AS (
         INSERT INTO inventory_shards(player_id,tower_type,shards)
-        SELECT $1::text, key, value::integer FROM jsonb_each_text($6::jsonb), credited
+        SELECT $1::text, key, value::integer FROM jsonb_each_text($5::jsonb), credited
         ON CONFLICT(player_id,tower_type) DO UPDATE SET shards=inventory_shards.shards+EXCLUDED.shards RETURNING tower_type
       ), unlocked AS (
         INSERT INTO unlocked_items(player_id,item_id,unlocked,unlocked_at)
-        SELECT $1::text, value, TRUE, NOW() FROM jsonb_array_elements_text($7::jsonb), credited
+        SELECT $1::text, value, TRUE, NOW() FROM jsonb_array_elements_text($6::jsonb), credited
         ON CONFLICT(player_id,item_id) DO UPDATE SET unlocked=TRUE, unlocked_at=NOW() RETURNING item_id
       ), seeds_saved AS (
         INSERT INTO player_garden(player_id,plant_seeds,chest_seeds,unlocked_plots)
-        SELECT player_id,$8::integer,$9::integer,8 FROM credited WHERE $8::integer>0 OR $9::integer>0
+        SELECT player_id,$7::integer,$8::integer,8 FROM credited WHERE $7::integer>0 OR $8::integer>0
         ON CONFLICT(player_id) DO UPDATE SET plant_seeds=player_garden.plant_seeds+EXCLUDED.plant_seeds,
           chest_seeds=player_garden.chest_seeds+EXCLUDED.chest_seeds,updated_at=NOW() RETURNING player_id
       ) SELECT chest_id FROM consumed`,
-    [playerId, JSON.stringify(chests.map(chest => chest.chest_id)), chests.length, coins, magicKeys,
+    [playerId, JSON.stringify(chests.map(chest => chest.chest_id)), chests.length, coins,
       JSON.stringify(shards), JSON.stringify(newUnlocks), plantSeeds, chestSeeds]),
   ]) as unknown[][];
   if (results[1].length !== chests.length) throw new ApiError(409, '宝箱状态已变化，请刷新后重试。');
@@ -153,7 +151,6 @@ async function grantChestRewards(playerId: string, chests: ChestStatusRow[]) {
     shards,
     ...splitShardInventory(shards),
     coins,
-    magicKeys,
     plantSeeds,
     chestSeeds,
     chestType: chests.length === 1

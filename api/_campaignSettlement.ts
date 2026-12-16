@@ -69,8 +69,7 @@ export async function settleCampaignClear(request: ClearRequest) {
           clear_kind.new_record,
           CASE WHEN clear_kind.new_record THEN $7::bigint ELSE $8::bigint END AS coins,
           CASE WHEN clear_kind.new_record THEN $14::bigint ELSE $15::bigint END AS experience,
-          $6::numeric + CASE WHEN $5::boolean AND NOT previous.at_clear THEN 1 ELSE 0 END AS diamonds,
-          CASE WHEN $2::text='L4' AND previous.star=0 THEN 1 ELSE 0 END AS magic_keys
+          $6::numeric + CASE WHEN $5::boolean AND NOT previous.at_clear THEN 1 ELSE 0 END AS diamonds
         FROM previous CROSS JOIN LATERAL (
           SELECT CASE WHEN $5::boolean THEN NOT previous.at_clear ELSE $3::integer > previous.star END AS new_record
         ) clear_kind WHERE EXISTS (SELECT 1 FROM consumed)
@@ -91,7 +90,7 @@ export async function settleCampaignClear(request: ClearRequest) {
         SELECT $1::text, item_id, TRUE, NOW() FROM eligible_unlocks
         ON CONFLICT(player_id, item_id) DO UPDATE SET unlocked=TRUE, unlocked_at=NOW() RETURNING item_id
       ), credited AS (
-        UPDATE player_wallet SET coins=player_wallet.coins+outcome.coins, magic_keys=player_wallet.magic_keys+outcome.magic_keys,
+        UPDATE player_wallet SET coins=player_wallet.coins+outcome.coins,
           diamonds=player_wallet.diamonds+outcome.diamonds,
           experience=COALESCE(player_wallet.experience, 0)+outcome.experience, updated_at=NOW()
         FROM outcome, progress_saved WHERE player_wallet.player_id=progress_saved.player_id RETURNING player_wallet.player_id
@@ -111,7 +110,7 @@ export async function settleCampaignClear(request: ClearRequest) {
         FROM offers JOIN awarded ON offers.value->>'chest_id'=awarded.chest_id
       ), result AS (
         SELECT jsonb_build_object('ok', TRUE, 'star', next_star, 'previousStar', previous_star, 'rewardCoins', coins, 'rewardExperience', experience,
-          'rewardMagicKeys', magic_keys, 'diamondReward', diamonds, 'newRecord', new_record, 'atFirstClear', at_first_clear,
+          'diamondReward', diamonds, 'newRecord', new_record, 'atFirstClear', at_first_clear,
           'atCleared', at_clear, 'fullHealthClear', full_health, 'newFullHealthClear', new_full_health,
           'newUnlocks', COALESCE((SELECT jsonb_agg(item_id) FROM unlocked), '[]'::jsonb),
           'chestId', first_id, 'chestType', types->0, 'chestTypes', types, 'chestAwarded', allocated.count > 0,

@@ -100,7 +100,7 @@ export async function ensureDefaultUnlocks(playerId: string) {
 
 async function ensurePlayerState(playerId: string) {
   const sql = getSql();
-  await sql`INSERT INTO player_wallet (player_id, coins, magic_keys, diamonds) VALUES (${playerId}, ${INITIAL_PLAYER_COINS}, 0, ${INITIAL_PLAYER_DIAMONDS})
+  await sql`INSERT INTO player_wallet (player_id, coins, diamonds) VALUES (${playerId}, ${INITIAL_PLAYER_COINS}, ${INITIAL_PLAYER_DIAMONDS})
     ON CONFLICT (player_id) DO NOTHING`;
   await ensureDefaultUnlocks(playerId);
 }

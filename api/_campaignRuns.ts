@@ -1,4 +1,7 @@
 import { BALANCE_LAB_LEVEL_DRAFTS } from '../src/td/balanceDraft.generated.js';
+import { getAtRestrictions, getRestrictedCardPool } from '../src/td/atMode.js';
+import type { ElementType } from '../src/td/types.js';
+import { DEFAULT_UNLOCKED_ITEMS, ELEMENT_ITEM_IDS, PLANT_ITEM_IDS } from '../shared/unlocks.js';
 import { createId, getSql } from './_db.js';
 
 export type CampaignConfig = {
@@ -10,11 +13,17 @@ export type CampaignConfig = {
   waveCount: number;
   minimumSeconds: number;
   challenges: string[];
+  minEndSun?: number;
 };
 
 const STARS = { EZ: 1, HD: 2, IN: 3, AT: 3 } as const;
 const CHALLENGES = ['fullHealth', 'halfHealth', 'elementless', 'twilightForest'];
 const truthy = (value: unknown) => value === true || value === 'true' || value === 1;
+
+function isValidCardSelection(value: unknown, allowed: ReadonlySet<string>, maximum: number) {
+  return Array.isArray(value) && value.length <= maximum && new Set(value).size === value.length
+    && value.every(card => typeof card === 'string' && allowed.has(card));
+}
 
 export function findCampaignDraft(levelId: unknown, difficulty: unknown) {
   return BALANCE_LAB_LEVEL_DRAFTS.find(draft => draft.sourceLevelId === levelId && draft.difficulty === difficulty);
@@ -53,10 +62,25 @@ export async function startCampaignRun(playerId: string, body: Record<string, un
   if (draft.difficulty === 'AT' ? !truthy(own?.in_full_health_clear) : STARS[draft.difficulty] > unlockStar) {
     return { error: '该难度尚未解锁。', status: 403 };
   }
+  const rules = draft.difficulty === 'AT' ? getAtRestrictions(draft.atModeConfig) : undefined;
+  if (rules && (rules.maxPlantCards != null || rules.maxElementCards != null)) {
+    const rows = rules.fixedCards ? [] : await sql`SELECT item_id FROM unlocked_items WHERE player_id=${playerId} AND unlocked=TRUE`;
+    const owned = new Set<string>([...DEFAULT_UNLOCKED_ITEMS, ...rows.map(row => String(row.item_id))]);
+    const pool = getRestrictedCardPool(rules, {
+      plants: PLANT_ITEM_IDS.filter(plant => owned.has(plant)),
+      elements: ELEMENT_ITEM_IDS.filter(id => owned.has(id)).map(id => id.slice('element:'.length) as ElementType),
+    }, challenges.includes('elementless'));
+    const cards = body.cards as { plants?: unknown; elements?: unknown } | undefined;
+    if (!isValidCardSelection(cards?.plants, new Set(pool.plants), rules.maxPlantCards ?? pool.plants.length)
+      || !isValidCardSelection(cards?.elements, new Set(pool.elements), rules.maxElementCards ?? pool.elements.length)) {
+      return { error: '携带的卡片不符合本关限制，请重新选卡。', status: 400 };
+    }
+  }
   const config: CampaignConfig = {
     levelId: draft.sourceLevelId, difficulty: draft.difficulty, star: STARS[draft.difficulty], lives: draft.lives,
     startLives: challenges.includes('halfHealth') ? Math.max(1, Math.ceil(draft.lives / 2)) : draft.lives,
     waveCount: draft.waves.length, minimumSeconds: campaignMinimumSeconds(draft), challenges,
+    minEndSun: rules?.minEndSun,
   };
   const runId = createId('campaign');
   await sql.transaction(tx => [
@@ -88,6 +112,9 @@ export async function validateCampaignClear(playerId: string, body: Record<strin
   const endLives = body.endLives;
   if (typeof endLives !== 'number' || !Number.isInteger(endLives) || endLives <= 0 || endLives > config.lives
     || body.wavesCleared !== config.waveCount) return { error: '通关结果无效。', status: 400 };
+  if (config.minEndSun != null && (typeof body.endSun !== 'number' || !Number.isFinite(body.endSun) || body.endSun < config.minEndSun)) {
+    return { error: '结算时的剩余阳光未达到本关要求。', status: 400 };
+  }
   const full = endLives >= config.startLives;
   const challengeDiamonds = (config.challenges.includes('fullHealth') && full ? 0.5 : 0)
     + (config.challenges.includes('halfHealth') ? 0.5 : 0)

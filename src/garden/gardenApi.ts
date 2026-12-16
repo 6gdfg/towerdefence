@@ -1,5 +1,6 @@
 import { getToken } from '../td/authProgress';
 import { readApiJson } from '../td/apiClient';
+import { DEFAULT_UNLOCKED_ITEMS } from '../../shared/unlocks';
 
 export type GardenSeedType = 'plant' | 'chest';
 
@@ -53,7 +54,11 @@ export type GardenPayload = {
 };
 
 const DEV_GARDEN_KEY = 'td-garden-dev-preview-v1';
-const DEV_PLANTS = ['sunflower', 'bottleGrass', 'doubleBottleGrass', 'flameBottleGrass', 'puffShroom', 'fourLeafClover', 'boomerangLeaf', 'pentagram', 'machineGun', 'sniper', 'rocket', 'sunlightFlower', 'holyFlower', 'hotPepper', 'frostBlastShroom', 'cycloneShroom', 'windSailGrass', 'windWallGrass', 'antiAirTree', 'magnetNeedle', 'siegeRamGrass', 'electricFlower', 'dandelion', 'cactus', 'bubbleTree'];
+const DEV_PLANTS: readonly string[] = DEFAULT_UNLOCKED_ITEMS;
+
+function pickDevPlant() {
+  return DEV_PLANTS[Math.floor(Math.random() * DEV_PLANTS.length)];
+}
 
 export function isGardenDevPreview() {
   return import.meta.env.DEV && !getToken();
@@ -150,7 +155,7 @@ function devGardenRequest(body?: Record<string, unknown>): GardenPayload {
     garden.plots.push(...indexes.map(index => ({
       index,
       seedType,
-      targetItem: seedType === 'plant' ? DEV_PLANTS[Math.floor(Math.random() * DEV_PLANTS.length)] : null,
+      targetItem: seedType === 'plant' ? pickDevPlant() : null,
       plantedAt: new Date(now).toISOString(),
       readyAt: new Date(now + garden.growthSeconds[seedType] * (1 - garden.efficiencyReductionPct / 100) * 1000).toISOString(),
     })));
@@ -167,7 +172,7 @@ function devGardenRequest(body?: Record<string, unknown>): GardenPayload {
         : roll < garden.shardChances.three + garden.shardChances.two ? 2 : 1;
       const recycledSeed = Math.random() < garden.seedRecyclePct / 100 ? 1 : 0;
       garden.plantSeeds += recycledSeed;
-      garden.harvest = { seedType: 'plant', targetItem: plot.targetItem ?? 'sunflower', shards, recycledSeed };
+      garden.harvest = { seedType: 'plant', targetItem: plot.targetItem ?? pickDevPlant(), shards, recycledSeed };
     } else {
       if (garden.chestCount >= garden.maxChests) throw new Error('宝箱库存已满');
       garden.chestCount += 1;
@@ -188,7 +193,7 @@ function devGardenRequest(body?: Record<string, unknown>): GardenPayload {
       const amount = roll < garden.shardChances.three
         ? 3
         : roll < garden.shardChances.three + garden.shardChances.two ? 2 : 1;
-      const targetItem = plot.targetItem ?? 'sunflower';
+      const targetItem = plot.targetItem ?? pickDevPlant();
       shards[targetItem] = (shards[targetItem] ?? 0) + amount;
       recycledSeeds += Math.random() < garden.seedRecyclePct / 100 ? 1 : 0;
     }

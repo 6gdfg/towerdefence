@@ -81,5 +81,11 @@ export const GENERATED_LEVEL_UNLOCK_REQUIREMENTS: Array<{
     "difficulty": "EZ",
     "star": 1,
     "itemId": "element:gold"
+  },
+  {
+    "level": 17,
+    "difficulty": "AT",
+    "star": 3,
+    "itemId": "cactus"
   }
 ];

@@ -8,7 +8,7 @@ import { recordPlayerTaskEvent } from './tasks.js';
 import { getEndlessModeMinimumDurationSeconds } from '../shared/endless.js';
 import { endlessRankingSettlementQueries, settleEndlessRanking } from './_endlessRanking.js';
 import { settleCampaignClear } from './_campaignSettlement.js';
-import { findCampaignDraft, startCampaignRun, validateCampaignClear } from './_campaignRuns.js';
+import { startCampaignRun, validateCampaignClear } from './_campaignRuns.js';
 
 function randInt(min: number, max: number) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -30,7 +30,7 @@ function readNotificationPayload(value: unknown) {
 }
 
 type ProgressRow = { level_id: string; max_star: number | string; in_full_health_clear?: boolean | string | number | null; at_cleared?: boolean | string | number | null };
-type WalletRow = { coins?: number | string; magic_keys?: number | string; diamonds?: number | string; experience?: number | string };
+type WalletRow = { coins?: number | string; diamonds?: number | string; experience?: number | string };
 type ShardRow = { tower_type: string; shards: number | string };
 type TowerLevelRow = { tower_type: string; level: number | string };
 type UnlockedItemRow = { item_id: string };
@@ -76,7 +76,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const [prog, wallet, shards, levels, chests, unlockedRows] = await Promise.all([
         sql`SELECT level_id, max_star, in_full_health_clear, at_cleared FROM player_progress WHERE player_id=${playerId}`,
-        sql`SELECT coins, magic_keys, diamonds, experience FROM player_wallet WHERE player_id=${playerId}`,
+        sql`SELECT coins, diamonds, experience FROM player_wallet WHERE player_id=${playerId}`,
         sql`SELECT tower_type, shards FROM inventory_shards WHERE player_id=${playerId}`,
         sql`SELECT tower_type, level FROM tower_levels WHERE player_id=${playerId}`,
         sql`SELECT chest_id, status, awarded_at, unlock_start_at, unlock_ready_at, duration_seconds, chest_type FROM chests WHERE player_id=${playerId} ORDER BY awarded_at DESC LIMIT 50`,
@@ -96,7 +96,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       });
       const coins = Number((wallet as WalletRow[])[0]?.coins ?? 0);
-      const magicKeys = Number((wallet as WalletRow[])[0]?.magic_keys ?? 0);
       const diamonds = Number((wallet as WalletRow[])[0]?.diamonds ?? 0);
       const experience = Number((wallet as WalletRow[])[0]?.experience ?? 0);
       const shardInv: Record<string, number> = {};
@@ -116,7 +115,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
       }
 
-      return res.json({ stars, fullHealthClears, atClears, coins, magicKeys, diamonds, experience, shards: shardInv, ...splitShards, towerLevels: towerLv, chests, unlocked, unlockedItems });
+      return res.json({ stars, fullHealthClears, atClears, coins, diamonds, experience, shards: shardInv, ...splitShards, towerLevels: towerLv, chests, unlocked, unlockedItems });
     }
 
     if (req.method === 'POST') {
@@ -183,23 +182,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           RETURNING notification_id
         `;
         return res.json({ ok: true, marked: deleted.length > 0 });
-      }
-
-      if (action === 'unlockWithKey') {
-        const { levelId } = req.body as { levelId?: string };
-        if (!findCampaignDraft(levelId, 'EZ')) return res.status(400).json({ error: 'invalid level' });
-
-        const results = await sql.transaction(tx => [
-          tx`SELECT player_id FROM player_wallet WHERE player_id=${pid} FOR UPDATE`,
-          tx`WITH unlocked AS (
-              INSERT INTO player_progress(player_id,level_id,max_star)
-              SELECT player_id,${levelId},0 FROM player_wallet WHERE player_id=${pid} AND magic_keys>=1
-              ON CONFLICT(player_id,level_id) DO NOTHING RETURNING player_id
-            ) UPDATE player_wallet SET magic_keys=magic_keys-1,updated_at=NOW()
-              FROM unlocked WHERE player_wallet.player_id=unlocked.player_id RETURNING magic_keys`,
-        ]) as Array<Array<Record<string, unknown>>>;
-        if (!results[1].length) return res.status(400).json({ error: 'already unlocked or not enough keys' });
-        return res.json({ ok: true, remainingKeys: Number(results[1][0].magic_keys) });
       }
 
       if (action === 'startEndlessRun') {

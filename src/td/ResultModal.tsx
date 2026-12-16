@@ -85,6 +85,8 @@ export default function ResultModal({
         </div>
         <div style={{ color: '#6b7280', fontSize: 13, marginBottom: 10 }}>{summary}</div>
 
+        {result === 'lost' && !activeFunMode && winReward?.message && <p>{winReward.message}</p>}
+
         {result === 'lost' && activeFunMode && (
           <div style={{ color: '#475569', fontSize: 13, marginBottom: 10 }}>本轮击退波数：{wavesCleared}</div>
         )}

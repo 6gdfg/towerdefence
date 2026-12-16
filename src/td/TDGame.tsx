@@ -1,13 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CircleArrowUp, Hammer, Heart, Layers, LogOut, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Share, SkipForward, Smartphone, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { getHammerDamage, getHammerUpgradeCost, hasWonLevel, useTDStore } from './store';
+import { getHammerDamage, getHammerUpgradeCost, hasFinishedWaves, hasWonLevel, useTDStore } from './store';
 import { CELL_SIZE } from '../config/mapConfig';
 import { Position } from '../types/game';
-import { ELEMENT_PLANT_CONFIG, DEFAULT_PLANT_COLOR, DEFAULT_BULLET_COLOR, getPlantRuntimeConfig } from './plants';
-import { PlantType, ElementType } from './types';
+import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG, DEFAULT_PLANT_COLOR, DEFAULT_BULLET_COLOR, getPlantRuntimeConfig } from './plants';
+import { PlantType, ElementType, type AtRestrictions } from './types';
 import { ELEMENT_SINGLE_USE_COOLDOWN } from './config';
 import { ElementIcon, getMonsterThemeColor, MonsterIcon, PlantIcon, ShovelIcon } from './TowerIcons';
-import { getAtBaseModeType, isPhantomAtMode } from './atMode';
+import { getAtBaseModeType, getAtRestrictions, isPhantomAtMode, isPlantAtPlacementLimit } from './atMode';
 import BossHealthBars from './BossHealthBars';
 import { useGameViewport } from './useGameViewport';
 import { useMobileMapView } from './useMobileMapView';
@@ -54,6 +54,7 @@ function placementTarget(item: PlacementItem, point: Position | null) {
   if (item.kind === 'plant') {
     const config = getPlantRuntimeConfig(item.id, state.labOverrides);
     valid = !!config && state.availablePlants.includes(item.id)
+      && !isPlantAtPlacementLimit(state, item.id)
       && (fromConveyor || (state.gold >= config.cost && (state.plantCooldowns[item.id] ?? 0) <= state.gameTime))
       && (config.overlayType ? !!target && !state.plantCovers.some(cover => cover.towerId === target.id) : state.canPlaceTower(cell));
   } else {
@@ -63,9 +64,36 @@ function placementTarget(item: PlacementItem, point: Position | null) {
       && (target ? targetConfig?.elementAllowed !== false
         && (!targetConfig?.allowedElementTypes || targetConfig.allowedElementTypes.includes(item.id))
         && (!target.element || target.element.type === item.id)
+        && (target.element?.level ?? 0) < (getAtRestrictions(state.atModeConfig)?.maxLevel ?? Infinity)
         : (state.elementCooldowns[item.id] ?? 0) <= state.gameTime);
   }
   return { cell, valid };
+}
+
+function describeRestrictions(rules: AtRestrictions) {
+  const lines: string[] = [];
+  if (rules.fixedCards) {
+    const plants = rules.fixedCards.plants.map(plant => BASE_PLANTS_CONFIG[plant].name);
+    const elements = rules.fixedCards.elements.map(element => ELEMENT_PLANT_CONFIG[element].name);
+    const hasCardLimits = rules.maxPlantCards != null || rules.maxElementCards != null;
+    lines.push(`${hasCardLimits ? '指定植物池' : '指定植物'}：${plants.join('、') || '无'}`);
+    lines.push(`${hasCardLimits ? '指定元素池' : '指定元素'}：${elements.join('、') || '无'}`);
+  }
+  const banned = [
+    ...(rules.bannedPlants ?? []).map(plant => BASE_PLANTS_CONFIG[plant].name),
+    ...(rules.bannedElements ?? []).map(element => ELEMENT_PLANT_CONFIG[element].name),
+  ];
+  if (banned.length) lines.push(`禁止使用 ${banned.join('、')}`);
+  if (rules.maxLevel != null) lines.push(`植物和元素最高 ${rules.maxLevel} 级`);
+  for (const [plant, limit] of Object.entries(rules.maxPerPlant ?? {})) {
+    lines.push(`场上最多 ${limit} 个${BASE_PLANTS_CONFIG[plant as PlantType].name}`);
+  }
+  if (rules.maxTotalPlants != null) lines.push(`场上最多 ${rules.maxTotalPlants} 株植物（含南瓜头）`);
+  if (rules.minEndSun != null) lines.push(`清完最后一波时至少剩 ${rules.minEndSun} 阳光`);
+  if (rules.plantCooldownSec != null) lines.push(`每种植物放置后冷却 ${rules.plantCooldownSec} 秒`);
+  if (rules.maxPlantCards != null) lines.push(`最多携带 ${rules.maxPlantCards} 种植物`);
+  if (rules.maxElementCards != null) lines.push(`最多携带 ${rules.maxElementCards} 种元素`);
+  return lines;
 }
 
 function SunIcon({ size = 24 }: { size?: number }) {
@@ -88,7 +116,7 @@ function SunIcon({ size = 24 }: { size?: number }) {
 
 type TDGameProps = {
   onWin?: () => void;
-  onLose?: () => void;
+  onLose?: (reason?: string) => void;
   onExit?: () => void;
   tutorialMode?: boolean;
   onTutorialSkip?: () => void;
@@ -112,7 +140,12 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const [fullscreenHelp, setFullscreenHelp] = useState<'apple' | 'unsupported' | 'failed' | null>(null);
   const [fullscreenBusy, setFullscreenBusy] = useState(false);
   const fullscreenDialogRef = useRef<HTMLDialogElement>(null);
-  const interactionBlocked = suspended || orientationBlocked || fullscreenHelp !== null;
+  const restrictions = getAtRestrictions(atModeConfig);
+  const [restrictionsAcknowledged, setRestrictionsAcknowledged] = useState(false);
+  const showRestrictions = !!restrictions && !restrictionsAcknowledged;
+  const restrictionDialogRef = useRef<HTMLDialogElement>(null);
+  const wavesFinished = hasFinishedWaves({ mode, lives, isWaveActive, waveIndex, waves });
+  const interactionBlocked = suspended || orientationBlocked || fullscreenHelp !== null || showRestrictions || wavesFinished;
   const gameShellRef = useRef<HTMLDivElement>(null);
   const resumeAfterBlockRef = useRef<boolean | null>(null);
   const combo = useTDStore(state => state.combo);
@@ -139,10 +172,13 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const selectedElementCooldown = selectedElement ? ELEMENT_SINGLE_USE_COOLDOWN[selectedElement] : 0;
   const selectedPlantRemaining = selectedPlant ? Math.max(0, (plantCooldowns?.[selectedPlant] ?? 0) - gameTime) : 0;
   const waveNumberDisplay = Math.max(mode === 'endless' ? 1 : 0, waveIndex + (isWaveActive ? 1 : 0));
-  const wonLevel = hasWonLevel({ mode, lives, isWaveActive, waveIndex, waves });
-  const isFiniteMode = mode === 'campaign' || mode === 'at' || mode === 'random' || mode === 'lab';
+  const wonLevel = hasWonLevel({ mode, lives, isWaveActive, waveIndex, waves, gold, atModeConfig });
+  const sunFailure = wavesFinished && !wonLevel
+    ? `通关需要至少 ${restrictions?.minEndSun} 阳光，最后剩余 ${gold} 阳光。`
+    : undefined;
+  const isFiniteMode = mode === 'campaign' || mode === 'at' || mode === 'lab';
   const atModeVariantLabel = atModeConfig
-    ? `${isPhantomAtMode(atModeConfig) ? '神出鬼没 · ' : ''}${({ normal: '普通', conveyor: '传送带', lastStand: '孤注一掷', flexible: '灵活多变', whackAMole: '打地鼠' } as const)[atBaseModeType]}`
+    ? `${isPhantomAtMode(atModeConfig) ? '神出鬼没 · ' : ''}${({ normal: '普通', conveyor: '传送带', lastStand: '孤注一掷', flexible: '灵活多变', whackAMole: '打地鼠', restricted: '限制模式' } as const)[atBaseModeType]}`
     : null;
   const modeLabel = mode === 'endless'
     ? '无尽模式'
@@ -150,13 +186,9 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
       ? '测试模式'
       : mode === 'lab'
         ? `平衡测试${atModeVariantLabel ? ` · ${atModeVariantLabel}` : ''}`
-        : mode === 'random'
-          ? '随机模式'
-          : mode === 'at'
-            ? `AT · ${atModeVariantLabel ?? '普通'}`
-            : mode === 'campaign'
-              ? '关卡模式'
-              : null;
+        : mode === 'at'
+          ? `AT · ${atModeVariantLabel ?? '普通'}`
+          : '关卡模式';
   const tutorialCopy = (() => {
     if (!tutorialMode) return null;
     if (towers.length === 0) {
@@ -224,10 +256,15 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
       useTDStore.setState({ running: false });
     } else if (resumeAfterBlockRef.current !== null) {
       const state = useTDStore.getState();
-      if (resumeAfterBlockRef.current && state.lives > 0 && !hasWonLevel(state)) useTDStore.setState({ running: true });
+      if (resumeAfterBlockRef.current && state.lives > 0 && !hasFinishedWaves(state)) useTDStore.setState({ running: true });
       resumeAfterBlockRef.current = null;
     }
   }, [interactionBlocked]);
+
+  useLayoutEffect(() => {
+    const dialog = restrictionDialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+  }, [showRestrictions, suspended, orientationBlocked, sunFailure]);
 
   useEffect(() => {
     const updateFullscreen = () => setFullscreen(getGameFullscreenElement() === gameShellRef.current);
@@ -338,15 +375,15 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   }, [wonLevel, onWin]);
 
   useEffect(() => {
-    if (lives <= 0 && !announcedLoseRef.current) {
+    if ((lives <= 0 || (sunFailure && mode !== 'lab')) && !announcedLoseRef.current) {
       announcedLoseRef.current = true;
-      onLose && onLose();
+      onLose?.(sunFailure);
     }
-  }, [lives, onLose]);
+  }, [lives, mode, onLose, sunFailure]);
 
   const placeItemAt = (item: PlacementItem, x: number, y: number) => {
     const state = useTDStore.getState();
-    if (interactionBlocked || state.lives <= 0 || hasWonLevel(state)) return;
+    if (interactionBlocked || state.lives <= 0 || hasFinishedWaves(state)) return;
     const point = clientToWorld(svgRef.current, x, y);
     if (!point) return;
     const sun = [...state.sunPickups].reverse().find(pickup => !pickup.collecting
@@ -471,6 +508,19 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   return (
     <div ref={gameShellRef} className={`game-shell${isPhone ? ' game-phone' : ''}`}
       onPointerDownCapture={cardDrag.onPointerDownCapture} onClickCapture={cardDrag.onClickCapture}>
+      {!suspended && !orientationBlocked && (showRestrictions || (mode === 'lab' && sunFailure)) && (
+        <dialog ref={restrictionDialogRef} className="game-fullscreen-dialog" aria-labelledby="game-restriction-title"
+          onCancel={event => event.preventDefault()}>
+          <header><h2 id="game-restriction-title">{sunFailure ? '挑战失败' : '本关限制'}</h2></header>
+          {sunFailure ? <p>{sunFailure}</p> : (
+            <ul>{describeRestrictions(restrictions ?? {}).map(line => <li key={line}>{line}</li>)}</ul>
+          )}
+          <footer><button type="button" className="action-button primary"
+            onClick={() => sunFailure ? onLose?.(sunFailure) : setRestrictionsAcknowledged(true)}>
+            {sunFailure ? '返回实验室' : '确认规则'}
+          </button></footer>
+        </dialog>
+      )}
       {fullscreenHelp && (
         <dialog ref={fullscreenDialogRef} className="game-fullscreen-dialog" aria-labelledby="game-fullscreen-title" onCancel={event => { event.preventDefault(); setFullscreenHelp(null); }}>
           <header>

@@ -152,7 +152,7 @@ export function getAtClearSync(levelId: string): boolean {
 export async function setStarCleared(
   levelId: string,
   star: 1 | 2 | 3,
-  opts: { difficulty: DifficultyCode; runId: string; endLives: number; wavesCleared: number },
+  opts: { difficulty: DifficultyCode; runId: string; endLives: number; endSun?: number; wavesCleared: number },
 ): Promise<SetStarResult | null> {
   const token = getToken();
   if (!token) throw new Error('登录状态已失效，请重新登录后结算。');
@@ -166,6 +166,7 @@ export async function setStarCleared(
       difficulty: opts.difficulty,
       runId: opts.runId,
       endLives: opts.endLives,
+      endSun: opts.endSun,
       wavesCleared: opts.wavesCleared,
     }),
   }, '通关结算失败');

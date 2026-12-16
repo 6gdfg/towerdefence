@@ -9,7 +9,6 @@ export type ChestOpenResult = {
   chestType: string;
   chestTypes?: Record<string, number>;
   openedCount?: number;
-  magicKeys?: number;
   plantSeeds?: number;
   chestSeeds?: number;
   newUnlocks?: string[];
@@ -102,9 +101,9 @@ export function abandonEndlessModeRun(runId: string) {
   return postCloudAction<{ ok: boolean }>('/api/progress', { action: 'abandonEndlessRun', runId });
 }
 
-export async function startCampaignModeRun(levelId: string, difficulty: string, challenges: string[]) {
+export async function startCampaignModeRun(levelId: string, difficulty: string, challenges: string[], cards?: { plants: string[]; elements: string[] }) {
   const result = await postCloudAction<{ ok: boolean; runId: string }>('/api/progress', {
-    action: 'startCampaignRun', levelId, difficulty, challenges,
+    action: 'startCampaignRun', levelId, difficulty, challenges, cards,
   });
   if (!result?.ok || typeof result.runId !== 'string') throw new Error('无法建立对局，请检查登录状态和网络。');
   return result;
@@ -138,9 +137,6 @@ export async function markNotificationRead(notificationId: string) {
   return result?.ok === true;
 }
 
-export function unlockLevelWithKey(levelId: string) {
-  return postCloudAction<{ ok: boolean; remainingKeys: number }>('/api/progress', { action: 'unlockWithKey', levelId });
-}
 
 export async function hasReadReleaseAnnouncement(version: string) {
   const token = getToken();

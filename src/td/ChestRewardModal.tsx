@@ -54,12 +54,6 @@ export default function ChestRewardModal({ reward, onClose }: ChestRewardModalPr
               <span style={{ fontWeight:600, color:'#f59e0b' }}>+{reward.coins}</span>
             </div>
           )}
-          {(reward.magicKeys ?? 0) > 0 && (
-            <div style={{ display:'flex', justifyContent:'space-between', padding:'4px 0', fontSize:14 }}>
-              <span>神奇钥匙</span>
-              <span style={{ fontWeight:600, color:'#8b5cf6' }}>+{reward.magicKeys}</span>
-            </div>
-          )}
           {(reward.plantSeeds ?? 0) > 0 && (
             <div style={{ display:'flex', justifyContent:'space-between', padding:'4px 0', fontSize:14 }}>
               <span>植物种子</span>

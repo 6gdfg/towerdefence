@@ -8046,6 +8046,128 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
       "chance": 0.1
     },
     "unlockRewards": []
+  },
+  {
+    "sourceLevelId": "L17",
+    "levelNumber": 17,
+    "levelName": "3-1",
+    "contributor": "驱蚊花露水",
+    "difficulty": "AT",
+    "rating": 15.9,
+    "mapId": 10,
+    "mapName": "交错回环",
+    "startGold": 4480,
+    "lives": 20,
+    "autoStartFirstWave": false,
+    "firstWaveDelaySec": 0.8,
+    "waves": [
+      {
+        "groups": [
+          {
+            "type": "circle",
+            "count": 10,
+            "interval": 0.1,
+            "level": 1
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "armored",
+            "count": 10,
+            "interval": 0.1,
+            "level": 15,
+            "startDelay": 1
+          },
+          {
+            "type": "circle",
+            "count": 10,
+            "interval": 0.4,
+            "level": 15,
+            "startDelay": 1
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "circle",
+            "count": 50,
+            "interval": 0.4,
+            "level": 150,
+            "startDelay": 1,
+            "isBoss": true,
+            "bossSpeed": 1
+          },
+          {
+            "type": "taunter",
+            "count": 1,
+            "interval": 0.4,
+            "level": 150,
+            "isBoss": true,
+            "bossSpeed": 1
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "bunker",
+            "count": 1,
+            "interval": 0.4,
+            "level": 1000,
+            "isBoss": true
+          },
+          {
+            "type": "circle",
+            "count": 10,
+            "interval": 0.4,
+            "level": 1
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "tank",
+            "count": 100,
+            "interval": 0.1,
+            "level": 1
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "tank",
+            "count": 1,
+            "interval": 0.4,
+            "level": 1000,
+            "isBoss": true,
+            "bossSpeed": 0.01
+          }
+        ]
+      }
+    ],
+    "atModeConfig": {
+      "type": "whackAMole",
+      "whackAMole": {
+        "plants": [
+          "sunflower",
+          "sunlightFlower"
+        ],
+        "hammerBaseDamage": 30
+      }
+    },
+    "specialEnemyConfig": {
+      "enabled": false,
+      "type": "charityAmbassador",
+      "chance": 0.1
+    },
+    "unlockRewards": [
+      "cactus"
+    ]
   }
 ];
 

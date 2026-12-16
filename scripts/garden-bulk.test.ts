@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { createServer, type ViteDevServer } from 'vite';
 import type * as GardenApi from '../src/garden/gardenApi';
+import { DEFAULT_UNLOCKED_ITEMS } from '../shared/unlocks';
 
 let server: ViteDevServer;
 let api: typeof GardenApi;
@@ -32,7 +33,8 @@ test('bulk planting fills empty unlocked land with only the selected plant seeds
   assert.equal(result.plots.length, 8);
   assert.equal(result.plantSeeds, 4);
   assert.equal(result.chestSeeds, 8);
-  assert.ok(result.plots.every(plot => plot.seedType === 'plant' && plot.targetItem));
+  const owned = new Set<string>(DEFAULT_UNLOCKED_ITEMS);
+  assert.ok(result.plots.every(plot => plot.seedType === 'plant' && plot.targetItem && owned.has(plot.targetItem)));
   assert.deepEqual(result.plantingSummary, { seedType: 'plant', plantedCount: 8 });
   assert.equal((await api.fetchGarden()).plantingSummary, undefined);
 });
