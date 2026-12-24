@@ -2,6 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHEST_SHARD_REWARD_POOL, pickChestShardReward } from '../shared/rewards';
 import { ELEMENT_ITEM_IDS, NON_UPGRADEABLE_PLANT_ITEMS, PLANT_ITEM_IDS } from '../shared/unlocks';
+import { BASE_PLANTS_CONFIG, getPlantStatsForLevel } from '../src/td/plants';
+
+test('the legendary direct-unlock pool includes every configured plant exactly once, including non-upgradeable plants', () => {
+  assert.deepEqual([...PLANT_ITEM_IDS].sort(), Object.keys(BASE_PLANTS_CONFIG).sort());
+  assert.equal(new Set(PLANT_ITEM_IDS).size, PLANT_ITEM_IDS.length);
+  assert.ok(PLANT_ITEM_IDS.includes('pumpkinHead'));
+  assert.ok(PLANT_ITEM_IDS.includes('bubbleTree'));
+});
+
+test('machine gun damage starts at fifteen and retains its level scaling', () => {
+  assert.equal(BASE_PLANTS_CONFIG.machineGun.damage, 15);
+  assert.equal(getPlantStatsForLevel('machineGun', 1)?.damage, 15);
+  assert.equal(getPlantStatsForLevel('machineGun', 10)?.damage, 21.75);
+});
 
 test('the shared chest pool includes each upgradeable plant and every element exactly once', () => {
   const expected = [...PLANT_ITEM_IDS.filter(id => !(NON_UPGRADEABLE_PLANT_ITEMS as readonly string[]).includes(id)), ...ELEMENT_ITEM_IDS];

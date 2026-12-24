@@ -6,6 +6,10 @@ import { DATABASE_MIGRATIONS } from '../api/_migrations';
 import { issueToken } from '../api/_auth';
 import { CHEST_REWARD_CONFIG, CHEST_SHARD_REWARD_POOL } from '../shared/rewards';
 import { BALANCE_LAB_LEVEL_DRAFTS } from '../src/td/balanceDraft.generated';
+import { createEndlessSnapshot } from '../shared/endlessSave';
+import { useTDStore } from '../src/td/store';
+import { buildInitialEndlessWaves } from '../src/td/funModes';
+import { MAPS, getPlantGrid } from '../src/td/maps';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 type Db = { exec: (sql: string) => Promise<unknown>; query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, any>[] }>; close: () => Promise<void> };
@@ -152,10 +156,119 @@ async function dueWeek() {
 }
 
 const options = { skip: !modulePath };
+function endlessSnapshot() {
+  const map = MAPS.find(map => map.id === 1)!;
+  useTDStore.getState().loadLevel({ startGold: 500, lives: 15, waves: buildInitialEndlessWaves() },
+    { path: map.path, size: map.size, roadWidthCells: map.roadWidthCells, plantGrid: getPlantGrid(map) }, {
+      mode: 'endless', autoStartFirstWave: true, firstWaveDelaySec: 10,
+      allowedPlants: ['bottleGrass'], allowedElements: [],
+    });
+  return createEndlessSnapshot(useTDStore.getState());
+}
+
+test('endless cloud save stores one owned snapshot and rejects malformed or foreign writes', options, async () => {
+  assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  const snapshot = endlessSnapshot();
+  assert.equal((await request(progress, { action: 'saveEndlessRun', runId: started.runId, revision: 0,
+    snapshot: { ...snapshot, version: 999 } })).status, 400);
+  const body = { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot };
+  const saved = await request(progress, body);
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.revision, 1);
+  const loaded = (await request(progress, { action: 'getEndlessSave' })).data.save;
+  assert.deepEqual(loaded.snapshot, snapshot);
+  assert.equal(loaded.runId, started.runId);
+  assert.equal(loaded.compatible, true);
+  assert.equal((await request(progress, { action: 'getEndlessSave' }, {}, 'b')).data.save, null);
+  assert.equal((await request(progress, body, {}, 'b')).status, 409);
+  assert.equal((await db.query('SELECT * FROM endless_mode_claims')).rows.length, 1);
+  assert.equal(Number((await db.query("SELECT coins FROM player_wallet WHERE player_id='a'")).rows[0].coins), 0);
+});
+
+test('endless save retries are idempotent and resume prevents stale writers while excluding offline duration', options, async () => {
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  const snapshot = endlessSnapshot();
+  const body = { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot };
+  assert.equal((await request(progress, body)).data.revision, 1);
+  assert.equal((await request(progress, body)).data.revision, 1);
+  const newer = { ...snapshot, state: { ...snapshot.state, gold: 600 } };
+  assert.equal((await request(progress, { ...body, revision: 1, snapshot: newer })).data.revision, 2);
+  assert.equal((await request(progress, body)).status, 409);
+  await db.exec("UPDATE endless_mode_claims SET started_at=NOW()-INTERVAL '1 day'");
+  const resumed = await request(progress, { action: 'resumeEndlessRun', runId: started.runId, revision: 2 });
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.data));
+  assert.equal(resumed.data.save.revision, 3);
+  assert.equal(resumed.data.save.runId, started.runId);
+  assert.deepEqual(resumed.data.save.snapshot, newer);
+  const duration = (await db.query('SELECT EXTRACT(EPOCH FROM (NOW()-started_at)) AS elapsed FROM endless_mode_claims')).rows[0];
+  assert.ok(Number(duration.elapsed) < 2);
+  assert.equal((await request(progress, { ...body, revision: 2, snapshot })).status, 409);
+  assert.equal((await request(progress, { action: 'resumeEndlessRun', runId: started.runId, revision: 2 })).status, 409);
+  assert.equal((await request(progress, { ...body, revision: 3, snapshot: newer })).data.revision, 4);
+});
+
+test('starting a new endless run requires confirmation of the current saved revision', options, async () => {
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  await request(progress, { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot: endlessSnapshot() });
+  assert.equal((await request(progress, { action: 'startEndlessRun' })).status, 409);
+  assert.equal((await request(progress, { action: 'startEndlessRun', replaceRunId: started.runId, replaceRevision: 0 })).status, 409);
+  const fresh = await request(progress, { action: 'startEndlessRun', replaceRunId: started.runId, replaceRevision: 1 });
+  assert.equal(fresh.status, 200, JSON.stringify(fresh.data));
+  assert.notEqual(fresh.data.runId, started.runId);
+  assert.equal(fresh.data.revision, 0);
+  assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
+  assert.equal((await db.query('SELECT * FROM endless_mode_claims')).rows.length, 1);
+});
+
+test('ending an endless run deletes its save and settlement retries never grant twice', options, async () => {
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  const save = { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot: endlessSnapshot() };
+  await request(progress, save);
+  await db.exec("UPDATE endless_mode_claims SET started_at=NOW()-INTERVAL '1 day'");
+  const body = { action: 'claimEndlessReward', runId: started.runId, wavesCleared: 8 };
+  const finished = await request(progress, body);
+  assert.equal(finished.status, 200, JSON.stringify(finished.data));
+  assert.equal(finished.data.rewardCoins, 800);
+  assert.deepEqual(finished.data.chestTypes, ['common']);
+  assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
+  const row = (await db.query('SELECT save_data, ended_at FROM endless_mode_claims')).rows[0];
+  assert.equal(row.save_data, null);
+  assert.ok(row.ended_at);
+  assert.equal((await request(progress, { ...save, revision: 1 })).status, 409);
+  assert.equal((await request(progress, { action: 'resumeEndlessRun', runId: started.runId, revision: 1 })).status, 409);
+  assert.equal((await request(progress, body)).data.rewardCoins, 800);
+  assert.equal(Number((await db.query("SELECT coins FROM player_wallet WHERE player_id='a'")).rows[0].coins), 800);
+  assert.equal((await db.query('SELECT * FROM chests')).rows.length, 1);
+});
+
+test('an endless credit failure still invalidates the save and allows the same reward to be retried', options, async () => {
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  await request(progress, { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot: endlessSnapshot() });
+  await db.exec("UPDATE endless_mode_claims SET started_at=NOW()-INTERVAL '1 day'; ALTER TABLE player_wallet ADD CONSTRAINT reject_endless_credit CHECK (coins<500)");
+  const body = { action: 'claimEndlessReward', runId: started.runId, wavesCleared: 8 };
+  try {
+    assert.equal((await request(progress, body)).status, 500);
+    assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
+    assert.equal((await db.query('SELECT * FROM chests')).rows.length, 0);
+  } finally { await db.exec('ALTER TABLE player_wallet DROP CONSTRAINT reject_endless_credit'); }
+  assert.equal((await request(progress, body)).data.rewardCoins, 800);
+});
+
+test('abandoning an endless run deletes its snapshot without rewards', options, async () => {
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  await request(progress, { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot: endlessSnapshot() });
+  await request(progress, { action: 'abandonEndlessRun', runId: started.runId });
+  assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
+  assert.equal((await db.query('SELECT * FROM endless_mode_claims')).rows.length, 0);
+  assert.equal((await db.query('SELECT * FROM chests')).rows.length, 0);
+});
+
 test('higher endless records replace the best; lower and equal scores preserve it', options, async () => {
   const result = await finish(70);
-  assert.equal(result.data.rewardCoins, 3500);
-  assert.equal(Number((await db.query(`SELECT coins FROM player_wallet WHERE player_id='a'`)).rows[0].coins), 3500);
+  assert.equal(result.data.rewardCoins, 7000);
+  assert.equal(Number((await db.query(`SELECT coins FROM player_wallet WHERE player_id='a'`)).rows[0].coins), 7000);
+  assert.deepEqual(result.data.chestTypes, ['legendary']);
   const first = (await db.query(`SELECT * FROM endless_weekly_records WHERE player_id='a'`)).rows[0];
   await finish(30);
   await finish(70);
@@ -257,7 +370,7 @@ test('a fresh score after rollover starts a new weekly best and does not erase c
   await dueWeek();
   await finish(20);
   assert.equal((await db.query(`SELECT best_waves FROM endless_weekly_records WHERE player_id='a'`)).rows[0].best_waves, 20);
-  assert.equal(Number((await db.query(`SELECT coins FROM player_wallet WHERE player_id='a'`)).rows[0].coins), previousCoins + 20000 + 1000);
+  assert.equal(Number((await db.query(`SELECT coins FROM player_wallet WHERE player_id='a'`)).rows[0].coins), previousCoins + 20000 + 2000);
   assert.equal((await db.query(`SELECT * FROM player_notifications`)).rows.length, 1);
 });
 

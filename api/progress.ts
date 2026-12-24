@@ -9,6 +9,8 @@ import { getEndlessModeMinimumDurationSeconds } from '../shared/endless.js';
 import { endlessRankingSettlementQueries, settleEndlessRanking } from './_endlessRanking.js';
 import { settleCampaignClear } from './_campaignSettlement.js';
 import { startCampaignRun, validateCampaignClear } from './_campaignRuns.js';
+import { isEndlessSnapshot } from '../shared/endlessSave.js';
+import { MAPS, SPIRAL_MAP_ID } from '../src/td/maps.js';
 
 function randInt(min: number, max: number) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -186,12 +188,67 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (action === 'startEndlessRun') {
         const runId = createId('endless');
-        await sql`INSERT INTO endless_mode_claims (player_id, run_id)
+        const replaceRunId = typeof req.body?.replaceRunId === 'string' ? req.body.replaceRunId : null;
+        const replaceRevision = Number.isInteger(req.body?.replaceRevision) ? req.body.replaceRevision : null;
+        const started = await sql`INSERT INTO endless_mode_claims (player_id, run_id)
           VALUES (${pid}, ${runId})
           ON CONFLICT (player_id) DO UPDATE SET run_id=excluded.run_id,
             claim_status='active', started_at=NOW(), waves_cleared=0, reward_coins=0,
-            chest_types='[]'::jsonb, chest_inventory_full=FALSE`;
-        return res.json({ ok: true, runId });
+            chest_types='[]'::jsonb, chest_inventory_full=FALSE, save_data=NULL,
+            saved_at=NULL, save_revision=0, ended_at=NULL
+          WHERE endless_mode_claims.save_data IS NULL OR
+            (endless_mode_claims.run_id=${replaceRunId}::text AND endless_mode_claims.save_revision=${replaceRevision}::integer)
+          RETURNING run_id`;
+        if (!started.length) return res.status(409).json({ error: '云端已有存档或存档已变化，请重新选择继续或开新局。' });
+        return res.json({ ok: true, runId, revision: 0 });
+      }
+
+      if (action === 'getEndlessSave') {
+        const rows = await sql`SELECT run_id, save_revision, saved_at, save_data FROM endless_mode_claims
+          WHERE player_id=${pid} AND claim_status='active' AND ended_at IS NULL AND save_data IS NOT NULL`;
+        const row = rows[0];
+        const snapshot: unknown = row?.save_data;
+        const compatible = isEndlessSnapshot(snapshot) && MAPS.some(map => map.id === snapshot.mapId && map.id !== SPIRAL_MAP_ID);
+        return res.json({ ok: true, save: row ? { runId: row.run_id, revision: Number(row.save_revision),
+          savedAt: row.saved_at, snapshot, compatible } : null });
+      }
+
+      if (action === 'saveEndlessRun' || action === 'resumeEndlessRun') {
+        const { runId, revision, snapshot } = req.body ?? {};
+        if (typeof runId !== 'string' || !/^endless_[0-9a-f-]{36}$/i.test(runId)
+          || !Number.isInteger(revision) || revision < 0) return res.status(400).json({ error: '无效的对局或存档编号。' });
+        if (action === 'saveEndlessRun') {
+          if (!isEndlessSnapshot(snapshot) || !MAPS.some(map => map.id === snapshot.mapId && map.id !== SPIRAL_MAP_ID)) {
+            return res.status(400).json({ error: '存档数据不完整、版本不兼容或超过大小限制。' });
+          }
+          let saved = await sql`UPDATE endless_mode_claims SET save_data=${JSON.stringify(snapshot)}::jsonb,
+              saved_at=NOW(), save_revision=save_revision+1
+            WHERE player_id=${pid} AND run_id=${runId} AND claim_status='active' AND ended_at IS NULL
+              AND save_revision=${revision} AND ${snapshot.state.gameTime} <= EXTRACT(EPOCH FROM (NOW()-started_at))+5
+            RETURNING save_revision, saved_at`;
+          if (!saved.length) {
+            saved = await sql`SELECT save_revision, saved_at FROM endless_mode_claims
+              WHERE player_id=${pid} AND run_id=${runId} AND claim_status='active' AND ended_at IS NULL
+                AND save_revision=${revision + 1} AND save_data=${JSON.stringify(snapshot)}::jsonb`;
+          }
+          if (!saved.length) return res.status(409).json({ error: '对局已结束、存档已被其他设备更新或游戏时长无效。' });
+          return res.json({ ok: true, revision: Number(saved[0].save_revision), savedAt: saved[0].saved_at });
+        }
+        const rows = await sql`SELECT save_data FROM endless_mode_claims WHERE player_id=${pid} AND run_id=${runId}
+          AND save_revision=${revision} AND claim_status='active' AND ended_at IS NULL AND save_data IS NOT NULL`;
+        const savedSnapshot: unknown = rows[0]?.save_data;
+        if (!isEndlessSnapshot(savedSnapshot) || !MAPS.some(map => map.id === savedSnapshot.mapId && map.id !== SPIRAL_MAP_ID)) {
+          return res.status(409).json({ error: '存档已变化或不兼容，请刷新后重新选择。' });
+        }
+        // Rebase the duration check to played time, not time spent offline.
+        const resumed = await sql`UPDATE endless_mode_claims SET save_revision=save_revision+1,
+            started_at=NOW()-(${savedSnapshot.state.gameTime}::double precision * INTERVAL '1 second')
+          WHERE player_id=${pid} AND run_id=${runId} AND save_revision=${revision}
+            AND claim_status='active' AND ended_at IS NULL AND save_data IS NOT NULL
+          RETURNING save_revision, saved_at, save_data`;
+        if (!resumed.length) return res.status(409).json({ error: '存档已被其他设备更新，请重新读取。' });
+        return res.json({ ok: true, save: { runId, revision: Number(resumed[0].save_revision),
+          savedAt: resumed[0].saved_at, snapshot: resumed[0].save_data } });
       }
 
       if (action === 'abandonEndlessRun') {
@@ -223,6 +280,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         const reward = getEndlessModeReward(parsedWaves);
+        // End the battle before crediting rewards; even a failed credit cannot revive an old save.
+        await sql`UPDATE endless_mode_claims SET save_data=NULL, saved_at=NULL, ended_at=COALESCE(ended_at,NOW())
+          WHERE player_id=${pid} AND run_id=${runId} AND claim_status='active'`;
         const chestOffers = reward.chestTypes.map(chestType => {
           const config = CHEST_REWARD_CONFIG[chestType];
           return { chest_id: createId('c'), chest_type: chestType,

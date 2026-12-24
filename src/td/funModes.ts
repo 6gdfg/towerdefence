@@ -47,16 +47,16 @@ export function buildInitialFunWaves(): WaveDef[] {
 
 export function getEndlessModeMonsterLevel(waveNumber: number) {
   const safeWave = Math.max(1, Math.floor(waveNumber));
-  return Math.floor((safeWave - 1) / 2) + 1;
+  return 1 + (safeWave - 1) * 2;
 }
 
 export function getEndlessModeEnemyPool(waveNumber: number): ShapeType[] {
   const safeWave = Math.max(1, Math.floor(waveNumber));
   const pool = [...ENDLESS_MODE_BASE_SHAPES];
-  if (safeWave >= 20) pool.push('bunker');
-  if (safeWave >= 40) pool.push('balloonSoldier');
-  if (safeWave >= 60) pool.push('windEye');
-  if (safeWave >= 80) pool.push('freezer');
+  if (safeWave >= 10) pool.push('bunker');
+  if (safeWave >= 20) pool.push('balloonSoldier');
+  if (safeWave >= 30) pool.push('windEye');
+  if (safeWave >= 40) pool.push('freezer');
   return pool;
 }
 
@@ -76,7 +76,7 @@ function pickEndlessWaveShapes(pool: ShapeType[], waveNumber: number, random: ()
 export function createEndlessModeWave(waveNumber: number, random: () => number = Math.random): WaveDef {
   const safeWave = Math.max(1, Math.floor(waveNumber));
   const level = getEndlessModeMonsterLevel(safeWave);
-  const hasTank = safeWave > 100 && (safeWave - 100) % 3 === 0;
+  const hasTank = safeWave >= 50 && (safeWave - 50) % 3 === 0;
   const ordinaryCount = ENDLESS_MODE_ENEMIES_PER_WAVE - (hasTank ? 1 : 0);
   const shapes = pickEndlessWaveShapes(getEndlessModeEnemyPool(safeWave), safeWave, random);
   const baseCount = Math.floor(ordinaryCount / shapes.length);

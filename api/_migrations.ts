@@ -384,4 +384,14 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
     description: 'Remove the retired magic key balance',
     statements: [`ALTER TABLE player_wallet DROP COLUMN IF EXISTS magic_keys`],
   },
+  {
+    id: '024_endless_cloud_save',
+    description: 'Keep one replaceable battle snapshot on the existing endless run',
+    statements: [
+      `ALTER TABLE endless_mode_claims ADD COLUMN IF NOT EXISTS save_data JSONB,
+        ADD COLUMN IF NOT EXISTS saved_at TIMESTAMPTZ,
+        ADD COLUMN IF NOT EXISTS save_revision INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ`,
+    ],
+  },
 ];

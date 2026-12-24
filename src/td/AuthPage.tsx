@@ -4,9 +4,10 @@ type AuthPageProps = {
   onAuthed: () => void;
   onEnterLab?: () => void;
   onEnterPlaytest?: () => void;
+  onEnterEndlessPlaytest?: () => void;
 };
 
-export default function AuthPage({ onAuthed, onEnterLab, onEnterPlaytest }: AuthPageProps) {
+export default function AuthPage({ onAuthed, onEnterLab, onEnterPlaytest, onEnterEndlessPlaytest }: AuthPageProps) {
   return (
     <div className="auth-layout">
       <div className="glass-panel hero-panel auth-card">
@@ -25,6 +26,11 @@ export default function AuthPage({ onAuthed, onEnterLab, onEnterPlaytest }: Auth
             style={{ width: '100%', marginTop: 12 }}
           >
             游客进入平衡实验室
+          </button>
+        )}
+        {import.meta.env.DEV && onEnterEndlessPlaytest && (
+          <button onClick={onEnterEndlessPlaytest} className="action-button" style={{ width: '100%', marginTop: 12 }}>
+            本地测试无尽存档
           </button>
         )}
       </div>

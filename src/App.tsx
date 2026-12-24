@@ -24,6 +24,9 @@ import ChallengeConfigModal from './td/ChallengeConfigModal';
 import UpdateAnnouncementModal from './td/UpdateAnnouncementModal';
 import SubmissionRewardModal from './td/SubmissionRewardModal';
 import EndlessChampionModal from './td/EndlessChampionModal';
+import EndlessSaveModal from './td/EndlessSaveModal';
+import { restoreEndlessGame } from './td/endlessSession';
+import { createEndlessSnapshot, type EndlessCloudSave } from '../shared/endlessSave';
 import { useTDStore } from './td/store';
 import { getLevelSpecForDifficulty, hasLevelDifficultyDraft, INTRODUCTION_LEVEL, LEVELS, MONSTER_BASE_STATS } from './td/levels';
 import { MAPS, getPlantGrid, SPIRAL_MAP_ID } from './td/maps';
@@ -32,7 +35,7 @@ import { clearCloudProgressCache, getUnlocked, setUnlocked as setUnlockedPersist
 import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG } from './td/plants';
 import { AtModeConfig, ElementType, PlantType, ShapeType, TowerLevelMap, type CardLoadout } from './td/types';
 import { DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType, getAtRestrictions, getConveyorItemLevel, getRestrictedCardLevels, getRestrictedCardPool } from './td/atMode';
-import { abandonEndlessModeRun, acknowledgeReleaseAnnouncement, claimEndlessModeReward, craftLegendaryChest, deleteCloudAccount, getNextUnreadNotification, hasReadReleaseAnnouncement, markNotificationRead, openAllReadyChests, openChestReward, skipChestUnlock, startChestUnlock, startEndlessModeRun, upgradeCloudTower } from './td/cloudApi';
+import { abandonEndlessModeRun, acknowledgeReleaseAnnouncement, claimEndlessModeReward, craftLegendaryChest, deleteCloudAccount, getNextUnreadNotification, hasReadReleaseAnnouncement, markNotificationRead, openAllReadyChests, openChestReward, skipChestUnlock, startChestUnlock, startEndlessModeRun, upgradeCloudTower, getEndlessCloudSave, resumeEndlessModeRun, saveEndlessModeRun } from './td/cloudApi';
 import { ELEMENT_TYPES, PLANT_TYPES } from './td/appConfig';
 import { buildInitialEndlessWaves, buildInitialFunWaves, createEndlessModeWave, createFunModeWave, ENDLESS_MODE_FIRST_WAVE_DELAY, ENDLESS_MODE_LIVES, ENDLESS_MODE_MAX_ELEMENTS, ENDLESS_MODE_MAX_PLANTS, ENDLESS_MODE_SPECIAL_ENEMY_CHANCE, ENDLESS_MODE_START_GOLD, FUN_MODE_LABELS, type FunModeType } from './td/funModes';
 import type { ChestReward, HubData, WinReward } from './td/appTypes';
@@ -240,6 +243,13 @@ function App() {
   const [showAbout, setShowAbout] = useState(false);
   const [activeFunMode, setActiveFunMode] = useState<FunModeType | null>(null);
   const [endlessRunId, setEndlessRunId] = useState<string | null>(null);
+  const endlessRevisionRef = useRef(0);
+  const endlessEntryBusyRef = useRef(false);
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const [pendingEndlessSave, setPendingEndlessSave] = useState<{ save: EndlessCloudSave; onNew: () => void } | null>(null);
+  const [endlessEntryBusy, setEndlessEntryBusy] = useState(false);
+  const [endlessSaveError, setEndlessSaveError] = useState<string | null>(null);
   const [endlessRewardPending, setEndlessRewardPending] = useState(false);
   const [endlessRewardBusy, setEndlessRewardBusy] = useState(false);
   const endlessRewardBusyRef = useRef(false);
@@ -806,56 +816,75 @@ function App() {
     };
 
     if (mode === 'endless') {
-      const maps = MAPS.filter(map => map.id !== SPIRAL_MAP_ID);
-      const endlessMap = maps[Math.floor(Math.random() * maps.length)];
-      if (!endlessMap) {
-        alert('没有可用于无尽模式的地图');
-        return;
-      }
+      const configureNewRun = (replaceSave?: EndlessCloudSave) => {
+        const maps = MAPS.filter(map => map.id !== SPIRAL_MAP_ID);
+        const endlessMap = maps[Math.floor(Math.random() * maps.length)];
+        if (!endlessMap) {
+          alert('没有可用于无尽模式的地图');
+          return;
+        }
 
-      const unlockedItems = getUnlockedItems();
-      const plantOptions = Array.from(new Set(
-        unlockedItems.filter((item): item is PlantType => Object.prototype.hasOwnProperty.call(BASE_PLANTS_CONFIG, item)),
-      ));
-      const elementOptions = Array.from(new Set(
-        unlockedItems
-          .filter(item => item.startsWith('element:'))
-          .map(item => item.slice('element:'.length))
-          .filter((element): element is ElementType => Object.prototype.hasOwnProperty.call(ELEMENT_PLANT_CONFIG, element)),
-      ));
-      const towerLevels = hub?.towerLevels ? { ...hub.towerLevels } : {};
+        const unlockedItems = localPlaytest ? hub?.unlockedItems ?? [] : getUnlockedItems();
+        const plantOptions = Array.from(new Set(
+          unlockedItems.filter((item): item is PlantType => Object.prototype.hasOwnProperty.call(BASE_PLANTS_CONFIG, item)),
+        ));
+        const elementOptions = Array.from(new Set(
+          unlockedItems
+            .filter(item => item.startsWith('element:'))
+            .map(item => item.slice('element:'.length))
+            .filter((element): element is ElementType => Object.prototype.hasOwnProperty.call(ELEMENT_PLANT_CONFIG, element)),
+        ));
+        const towerLevels = hub?.towerLevels ? { ...hub.towerLevels } : {};
 
-      setPendingCardSelect({
-        title: '无尽模式 · 选择卡组',
-        plantOptions,
-        elementOptions,
-        maxPlants: ENDLESS_MODE_MAX_PLANTS,
-        maxElements: ENDLESS_MODE_MAX_ELEMENTS,
-        towerLevels,
-        returnStage: 'fun',
-        onConfirm: async (plants, elements) => {
-          const run = await startEndlessModeRun();
-          setEndlessRunId(run.runId);
-          setEndlessRewardPending(false);
-          setPendingCardSelect(null);
-          loadLevel(
-            { startGold: ENDLESS_MODE_START_GOLD, lives: ENDLESS_MODE_LIVES, waves: buildInitialEndlessWaves() },
-            { path: endlessMap.path, size: endlessMap.size, roadWidthCells: endlessMap.roadWidthCells, plantGrid: getPlantGrid(endlessMap) },
-            {
-              autoStartFirstWave: true,
-              firstWaveDelaySec: ENDLESS_MODE_FIRST_WAVE_DELAY,
-              towerLevels,
-              allowedPlants: plants,
-              allowedElements: elements,
-              mode: 'endless',
-              specialEnemyConfig: { enabled: true, type: 'charityAmbassador', chance: ENDLESS_MODE_SPECIAL_ENEMY_CHANCE },
-              endlessWaveFactory: createEndlessModeWave,
-            },
-          );
-          finalizeStart();
-        },
+        setPendingCardSelect({
+          title: '无尽模式 · 选择卡组',
+          plantOptions,
+          elementOptions,
+          maxPlants: ENDLESS_MODE_MAX_PLANTS,
+          maxElements: ENDLESS_MODE_MAX_ELEMENTS,
+          towerLevels,
+          returnStage: 'fun',
+          onConfirm: async (plants, elements) => {
+            const run = await startEndlessModeRun(replaceSave, localPlaytest);
+            setEndlessRunId(run.runId);
+            endlessRevisionRef.current = run.revision ?? 0;
+            setEndlessRewardPending(false);
+            setPendingCardSelect(null);
+            loadLevel(
+              { startGold: ENDLESS_MODE_START_GOLD, lives: ENDLESS_MODE_LIVES, waves: buildInitialEndlessWaves() },
+              { path: endlessMap.path, size: endlessMap.size, roadWidthCells: endlessMap.roadWidthCells, plantGrid: getPlantGrid(endlessMap) },
+              {
+                autoStartFirstWave: true,
+                firstWaveDelaySec: ENDLESS_MODE_FIRST_WAVE_DELAY,
+                towerLevels,
+                allowedPlants: plants,
+                allowedElements: elements,
+                mode: 'endless',
+                specialEnemyConfig: { enabled: true, type: 'charityAmbassador', chance: ENDLESS_MODE_SPECIAL_ENEMY_CHANCE },
+                endlessWaveFactory: createEndlessModeWave,
+              },
+            );
+            finalizeStart();
+          },
+        });
+        navigateWithTransition('cardSelect');
+      };
+      if (endlessEntryBusyRef.current) return;
+      const token = getToken();
+      const entryStage = stageRef.current;
+      endlessEntryBusyRef.current = true;
+      setEndlessEntryBusy(true);
+      setEndlessSaveError(null);
+      void getEndlessCloudSave(localPlaytest).then(save => {
+        if (getToken() !== token || stageRef.current !== entryStage) return;
+        if (save) setPendingEndlessSave({ save, onNew: () => configureNewRun(save) });
+        else configureNewRun();
+      }).catch(error => {
+        if (getToken() === token && stageRef.current === entryStage) alert(getErrorMessage(error, '读取无尽存档失败，请重试。'));
+      }).finally(() => {
+        endlessEntryBusyRef.current = false;
+        setEndlessEntryBusy(false);
       });
-      navigateWithTransition('cardSelect');
       return;
     }
 
@@ -913,7 +942,7 @@ function App() {
     );
 
     finalizeStart();
-  }, [funMap, hub, loadLevel, navigateWithTransition, setCurrentStar, setLevelIndex, setWinReward]);
+  }, [funMap, hub, loadLevel, localPlaytest, navigateWithTransition, setCurrentStar, setLevelIndex, setWinReward]);
 
   const startLabTest = useCallback((config: BalanceLabConfig) => {
     const labMap = MAPS.find(m => m.id === config.mapId);
@@ -1147,6 +1176,53 @@ function App() {
     void settleCampaignReward();
   }, [activeChallengeRun, currentDifficulty, currentStar, levelIndex, localPlaytest, navigateWithTransition, settleCampaignReward]);
 
+  const continueEndlessSave = async () => {
+    if (!pendingEndlessSave || endlessEntryBusyRef.current) return;
+    const token = getToken();
+    endlessEntryBusyRef.current = true;
+    setEndlessEntryBusy(true);
+    setEndlessSaveError(null);
+    try {
+      const save = await resumeEndlessModeRun(pendingEndlessSave.save, localPlaytest);
+      if (getToken() !== token) return;
+      restoreEndlessGame(save.snapshot);
+      setEndlessRunId(save.runId);
+      endlessRevisionRef.current = save.revision;
+      setEndlessRewardPending(false);
+      setPendingEndlessSave(null);
+      setActiveFunMode('endless');
+      setActiveLabConfig(null);
+      setActiveChallengeRun(null);
+      setWinReward(null);
+      setCurrentStar(1);
+      setCurrentDifficulty('EZ');
+      setLevelIndex(null);
+      navigateWithTransition('playing');
+    } catch (error) {
+      if (getToken() === token) setEndlessSaveError(getErrorMessage(error, '读取无尽存档失败，请重试。'));
+    } finally {
+      endlessEntryBusyRef.current = false;
+      setEndlessEntryBusy(false);
+    }
+  };
+
+  const saveEndlessGame = async () => {
+    if (!endlessRunId || activeFunMode !== 'endless' || endlessRewardBusyRef.current) throw new Error('当前对局无法保存。');
+    const token = getToken();
+    useTDStore.setState({ running: false });
+    const result = await saveEndlessModeRun(endlessRunId, endlessRevisionRef.current, createEndlessSnapshot(useTDStore.getState()), localPlaytest);
+    if (getToken() !== token) throw new Error('登录账号已变化，请重新进入游戏。');
+    endlessRevisionRef.current = result.revision;
+  };
+
+  const exitSavedEndlessGame = () => {
+    useTDStore.setState({ running: false });
+    setEndlessRunId(null);
+    setActiveFunMode(null);
+    setWinReward(null);
+    navigateWithTransition('fun');
+  };
+
   const settleEndlessReward = useCallback(async () => {
     if (endlessRewardBusyRef.current) return;
     endlessRewardBusyRef.current = true;
@@ -1156,7 +1232,7 @@ function App() {
     const token = getToken();
     try {
       if (!endlessRunId) throw new Error('缺少无尽游戏记录');
-      const result = await claimEndlessModeReward(endlessRunId, cleared);
+      const result = await claimEndlessModeReward(endlessRunId, cleared, localPlaytest);
       if (!result?.ok) throw new Error('奖励服务暂不可用');
       if (getToken() !== token) return;
       const fullText = result.chestInventoryFull ? '；宝箱库存已满，超出部分未发放' : '';
@@ -1178,7 +1254,7 @@ function App() {
       endlessRewardBusyRef.current = false;
       setEndlessRewardBusy(false);
     }
-  }, [endlessRunId, loadHub]);
+  }, [endlessRunId, loadHub, localPlaytest]);
 
   const handleGameLose = useCallback((reason?: string) => {
     useTDStore.setState({ running: false });
@@ -1201,7 +1277,7 @@ function App() {
     });
   }, [loadHub, navigateWithTransition]);
 
-  const enterLocalPlaytest = () => {
+  const enterLocalPlaytest = (destination: 'chapters' | 'fun' = 'chapters') => {
     if (!import.meta.env.DEV) return;
     localPlaytestRef.current = true;
     setLocalPlaytest(true);
@@ -1216,7 +1292,7 @@ function App() {
     setSubmissionApprovalNotice(null);
     setActiveFunMode(null);
     setActiveLabConfig(null);
-    navigateWithTransition('chapters');
+    navigateWithTransition(destination);
   };
 
   const exitLocalPlaytest = () => {
@@ -1253,7 +1329,8 @@ function App() {
         {stage === 'auth' && (
           <AuthPage
             onAuthed={handleAuth}
-            onEnterPlaytest={enterLocalPlaytest}
+            onEnterPlaytest={() => enterLocalPlaytest()}
+            onEnterEndlessPlaytest={() => enterLocalPlaytest('fun')}
             onEnterLab={() => {
               setActiveFunMode(null);
               setActiveLabConfig(null);
@@ -1325,11 +1402,20 @@ function App() {
 
             {stage === 'fun' && (
               <FunModePage
-                onBack={() => { setActiveFunMode(null); navigateWithTransition('hub'); }}
+                onBack={() => { setActiveFunMode(null); if (localPlaytest) exitLocalPlaytest(); else navigateWithTransition('hub'); }}
                 onStartMode={startFunMode}
                 onOpenLab={() => navigateWithTransition('lab')}
               />
             )}
+            {stage === 'fun' && endlessEntryBusy && !pendingEndlessSave && <p role="status">正在读取无尽存档...</p>}
+            {pendingEndlessSave && <EndlessSaveModal save={pendingEndlessSave.save} busy={endlessEntryBusy} error={endlessSaveError}
+              onResume={() => void continueEndlessSave()}
+              onNew={() => {
+                const startNew = pendingEndlessSave.onNew;
+                setPendingEndlessSave(null);
+                startNew();
+              }}
+              onCancel={() => setPendingEndlessSave(null)} />}
 
             {stage === 'lab' && (
               <BalanceLabPage
@@ -1403,14 +1489,19 @@ function App() {
             {stage === 'playing' && (
               <TDGame
                 suspended={Boolean(pendingLevelStart)}
+                onSaveEndless={activeFunMode === 'endless' && !activeLabConfig ? saveEndlessGame : undefined}
+                onExitSavedEndless={activeFunMode === 'endless' && !activeLabConfig ? exitSavedEndlessGame : undefined}
                 difficultyLabel={activeLabConfig ? `${activeLabConfig.targetDifficulty} Lv.${formatLevelRating(activeLabConfig.difficultyRatings[activeLabConfig.targetDifficulty])}` : currentDifficultyLabel}
                 onWin={activeLabConfig ? () => navigateWithTransition('lab') : handleGameWin}
                 onLose={activeLabConfig ? () => navigateWithTransition('lab') : handleGameLose}
-                onExit={() => {
+                onExit={async () => {
                   if (activeFunMode === 'endless' && !activeLabConfig) {
                     if (endlessRewardBusyRef.current) return;
                     useTDStore.setState({ running: false });
-                    if (endlessRunId) void abandonEndlessModeRun(endlessRunId).catch(error => console.error('Failed to abandon endless run', error));
+                    if (endlessRunId) {
+                      const abandoned = await abandonEndlessModeRun(endlessRunId, localPlaytest);
+                      if (!abandoned?.ok) throw new Error('无法放弃对局，请检查网络后重试。');
+                    }
                     setEndlessRunId(null);
                     setEndlessRewardPending(false);
                     setWinReward(null);

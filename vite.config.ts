@@ -3,6 +3,7 @@ import path from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { parseRatingText, RATING_FORMAT_ERROR, stringifyLevelDraft } from './shared/balanceLabDraft'
+import { localEndlessPlugin } from './scripts/localEndlessPlugin'
 
 type BalanceDraftRecord = {
   rating?: unknown;
@@ -271,7 +272,7 @@ function balanceLabSavePlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), balanceLabSavePlugin()],
+  plugins: [react(), balanceLabSavePlugin(), localEndlessPlugin()],
   build: {
     assetsInlineLimit: filePath => /\.woff2$/i.test(filePath) ? false : undefined,
   },

@@ -494,14 +494,14 @@ for (const [width, height, phone] of [[1280, 800, false], [844, 390, true]] as c
           pos, hp: 500, maxHp: 500, speed: 0, leakDamage: 1, level: 1, pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
         store.getState().update(0.01);
         store.setState({ running: false });
-        return { hp: store.getState().enemies[0].hp, id: store.getState().towers[0].id };
+        return { hp: store.getState().enemies[0].hp, id: store.getState().towers[0].id, damage: store.getState().towers[0].damage };
       });
       const map = page.locator('.game-map-svg');
       const tower = map.locator(`[data-tower-id="${launch.id}"]`);
       await tower.waitFor();
       assert.equal(await tower.locator('svg circle').count(), 2);
       assert.equal(launch.hp, 500);
-      assert.equal(await map.getByText('15', { exact: true }).count(), 0);
+      assert.equal(await map.getByText(String(Math.round(launch.damage)), { exact: true }).count(), 0);
       const hit = await page.evaluate(() => {
         const store = (window as any).__tdStore;
         store.setState({ running: true });
@@ -509,8 +509,8 @@ for (const [width, height, phone] of [[1280, 800, false], [844, 390, true]] as c
         store.setState({ running: false });
         return store.getState().enemies[0].hp;
       });
-      assert.equal(hit, 485.5);
-      await map.getByText('15', { exact: true }).waitFor();
+      assert.equal(hit, 500 - launch.damage);
+      await map.getByText(String(Math.round(launch.damage)), { exact: true }).waitFor();
       await page.screenshot({ path: `node_modules/.mobile-screenshots/bubble-tree-${width}.png` });
       assert.deepEqual(errors, []);
     } finally { await context.close(); }

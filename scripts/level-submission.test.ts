@@ -125,15 +125,15 @@ test('all 1348 configured monsters spawn with valid positions, statistics and bo
   assert.equal(total, 1348);
 });
 
-test('release 0.6.4 announces the new level, restriction mode and garden changes', () => {
-  assert.equal(CURRENT_RELEASE.version, '0.6.4');
+test('release 0.6.5 announces plant buffs, endless changes and cloud saves', () => {
+  assert.equal(CURRENT_RELEASE.version, '0.6.5');
   assert.ok(CURRENT_RELEASE.title.endsWith(CURRENT_RELEASE.version));
   const notes = CURRENT_RELEASE.notes.join('\n');
-  for (const text of ['3-1 AT', '打地鼠', '15.9', '驱蚊花露水', '仙人掌', '限制模式',
-    '指定携带', '平衡实验室', '花园', '已拥有植物', '已经种下', '神奇钥匙', '随机模式']) {
+  for (const text of ['机关枪', '魔泡树', '15', '每波提升2级', '10/20/30/40', '第50波', '每3波',
+    '击退波数×100', '每8波', '云存档', '手动保存', '离线期间', '清除存档', '保存失败可重试']) {
     assert.ok(notes.includes(text), text);
   }
-  assert.doesNotMatch(notes, /结算动画/);
+  assert.doesNotMatch(notes, /结算动画|本地测试/);
 });
 
 test('a fatal final-wave leak never becomes a victory, including tanks and ordinary monsters', () => {

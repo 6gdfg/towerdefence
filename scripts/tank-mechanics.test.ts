@@ -323,6 +323,7 @@ test('bubble tree hits only when its wavefront reaches a target, once per pulse 
   store.getState().applyElement('light', { x: 5, y: 3 });
   assert.equal(store.getState().gold, 9800);
   assert.equal(store.getState().towers[0].fireRate, 0.5);
+  assert.equal(store.getState().towers[0].damage, 15);
   store.setState({ enemies: [stationary('near', 5), stationary('edge', atRange), stationary('outside', 13), stationary('air', 5, 'balloonSoldier')] });
   advance(0.01);
   assert.equal(store.getState().projectiles[0].expandingWave?.maxRadius, 8);
@@ -330,14 +331,14 @@ test('bubble tree hits only when its wavefront reaches a target, once per pulse 
   advance(0.24);
   assert.equal(health('near'), 100);
   advance(0.02);
-  assert.equal(health('near'), 90);
-  assert.equal(store.getState().damagePopups.at(-1)?.damage, 10);
+  assert.equal(health('near'), 85);
+  assert.equal(store.getState().damagePopups.at(-1)?.damage, 15);
   assert.equal(health('edge'), 100);
   advance(0.3);
   store.setState({ enemies: [...store.getState().enemies, stationary('behind-front', 6)] });
   advance(0.5);
-  assert.equal(health('near'), 90);
-  assert.equal(health('edge'), 90);
+  assert.equal(health('near'), 85);
+  assert.equal(health('edge'), 85);
   assert.equal(health('outside'), 100);
   assert.equal(health('air'), 100);
   assert.equal(health('behind-front'), 100);
@@ -360,7 +361,7 @@ test('bubble wave detects a fast crossing between two positions outside the wave
   store.setState({ enemies: [{ ...store.getState().enemies[0], speed: 48 }] });
   store.getState().update(0.25);
   assert.equal(store.getState().enemies[0].pos.x, 13);
-  assert.equal(store.getState().enemies[0].hp, 90);
+  assert.equal(store.getState().enemies[0].hp, 85);
 });
 
 test('bubble waves carry each allowed element and tint a gold fence on impact', () => {
@@ -379,7 +380,7 @@ test('bubble waves carry each allowed element and tint a gold fence on impact', 
     assert.equal(fence.elementHitTint?.color, ELEMENT_PLANT_CONFIG[element].bulletColor);
     assert.equal(fence.hp, 20);
     if (element === 'gold') {
-      assert.equal(fence.armorHp, 485);
+      assert.equal(fence.armorHp, 477.5);
       assert.ok(fence.armorBreakUntil);
     } else if (element === 'fire') assert.equal(fence.burnDamagePerSec, 5);
     else if (element === 'ice') assert.equal(fence.slowPct, 0.5);

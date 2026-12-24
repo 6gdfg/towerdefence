@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { CircleArrowUp, Hammer, Heart, Layers, LogOut, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Share, SkipForward, Smartphone, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { CircleArrowUp, Hammer, Heart, Layers, LogOut, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Save, Share, SkipForward, Smartphone, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { getHammerDamage, getHammerUpgradeCost, hasFinishedWaves, hasWonLevel, useTDStore } from './store';
 import { CELL_SIZE } from '../config/mapConfig';
 import { Position } from '../types/game';
@@ -117,14 +117,16 @@ function SunIcon({ size = 24 }: { size?: number }) {
 type TDGameProps = {
   onWin?: () => void;
   onLose?: (reason?: string) => void;
-  onExit?: () => void;
+  onExit?: () => void | Promise<void>;
+  onSaveEndless?: () => Promise<void>;
+  onExitSavedEndless?: () => void;
   tutorialMode?: boolean;
   onTutorialSkip?: () => void;
   difficultyLabel?: string | null;
   suspended?: boolean;
 };
 
-export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, onTutorialSkip, difficultyLabel, suspended = false }: TDGameProps = {}) {
+export default function TDGame({ onWin, onLose, onExit, onSaveEndless, onExitSavedEndless, tutorialMode = false, onTutorialSkip, difficultyLabel, suspended = false }: TDGameProps = {}) {
   const { gold, lives, enemies, towers, plantCovers, projectiles, singleUseCasts, windWalls, damagePopups, sunPickups, elementCooldowns, plantCooldowns, paths, mapWidth, mapHeight, roadWidthCells, plantGrid, activeMapId, activeMapName, waves, isWaveActive, waveIndex, running, startWave, removeTower, collectSun, autoCollectSun, setAutoCollectSun, update, togglePause, gameTime, availablePlants, availableElements, manualFireTower, mode, lifeBonusPerWave, labOverrides, atModeConfig, conveyorQueue, hammerLevel, hammerBaseDamage, hitEnemyWithHammer, upgradeHammer } = useTDStore();
   const [selectedPlant, setSelectedPlant] = useState<PlantType | null>(null);
   const [selectedElement, setSelectedElement] = useState<ElementType | null>(null);
@@ -139,13 +141,19 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenHelp, setFullscreenHelp] = useState<'apple' | 'unsupported' | 'failed' | null>(null);
   const [fullscreenBusy, setFullscreenBusy] = useState(false);
+  const [showSaveDialog, setShowSaveDialog] = useState(false);
+  const [saveBusy, setSaveBusy] = useState(false);
+  const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const saveDialogRef = useRef<HTMLDialogElement>(null);
+  const saveBusyRef = useRef(false);
   const fullscreenDialogRef = useRef<HTMLDialogElement>(null);
   const restrictions = getAtRestrictions(atModeConfig);
   const [restrictionsAcknowledged, setRestrictionsAcknowledged] = useState(false);
   const showRestrictions = !!restrictions && !restrictionsAcknowledged;
   const restrictionDialogRef = useRef<HTMLDialogElement>(null);
   const wavesFinished = hasFinishedWaves({ mode, lives, isWaveActive, waveIndex, waves });
-  const interactionBlocked = suspended || orientationBlocked || fullscreenHelp !== null || showRestrictions || wavesFinished;
+  const interactionBlocked = suspended || orientationBlocked || fullscreenHelp !== null || showSaveDialog || showRestrictions || wavesFinished;
   const gameShellRef = useRef<HTMLDivElement>(null);
   const resumeAfterBlockRef = useRef<boolean | null>(null);
   const combo = useTDStore(state => state.combo);
@@ -280,6 +288,9 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   useEffect(() => {
     if (fullscreenHelp && fullscreenDialogRef.current && !fullscreenDialogRef.current.open) fullscreenDialogRef.current.showModal();
   }, [fullscreenHelp]);
+  useEffect(() => {
+    if (showSaveDialog && saveDialogRef.current && !saveDialogRef.current.open) saveDialogRef.current.showModal();
+  }, [showSaveDialog]);
 
   useEffect(() => {
     if (!isPhone) return;
@@ -440,11 +451,28 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
     else setInspection({ id: enemyId });
   };
 
-  const handleExit = () => {
+  const handleExit = async () => {
     const message = mode === 'endless' ? '退出本轮无尽挑战？主动退出不会获得奖励，也不会提交排行榜成绩。' : '退出当前对局？本局进度不会保存。';
     if (!window.confirm(message)) return;
     if (getGameFullscreenElement() === gameShellRef.current) void exitGameFullscreen().catch(() => {});
-    onExit?.();
+    try { await onExit?.(); } catch (error) { alert(error instanceof Error ? error.message : '退出失败，请重试。'); }
+  };
+
+  const handleSave = async () => {
+    if (saveBusyRef.current || !onSaveEndless) return;
+    saveBusyRef.current = true;
+    setSaveBusy(true);
+    setSaveError(null);
+    setSaveMessage(null);
+    try {
+      await onSaveEndless();
+      setSaveMessage('存档已保存。');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : '保存失败，请重试。');
+    } finally {
+      saveBusyRef.current = false;
+      setSaveBusy(false);
+    }
   };
 
   const toggleFullscreen = async () => {
@@ -508,6 +536,22 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
   return (
     <div ref={gameShellRef} className={`game-shell${isPhone ? ' game-phone' : ''}`}
       onPointerDownCapture={cardDrag.onPointerDownCapture} onClickCapture={cardDrag.onClickCapture}>
+      {showSaveDialog && <dialog ref={saveDialogRef} className="game-fullscreen-dialog" aria-labelledby="endless-save-dialog-title"
+        onCancel={event => { event.preventDefault(); if (!saveBusy) setShowSaveDialog(false); }}>
+        <header><h2 id="endless-save-dialog-title">无尽存档</h2></header>
+        <p>已击退 {useTDStore.getState().wavesCleared ?? 0} 波 · 生命 {lives} · 阳光 {gold}</p>
+        {saveBusy && <p role="status">正在保存...</p>}
+        {saveMessage && <p role="status">{saveMessage}</p>}
+        {saveError && <p className="update-announcement-error" role="alert">{saveError}</p>}
+        <footer>
+          {saveError && <button className="action-button primary" disabled={saveBusy} onClick={() => void handleSave()}><Save size={18} />重试保存</button>}
+          {saveMessage && onExitSavedEndless && <button className="action-button" onClick={() => {
+            if (getGameFullscreenElement() === gameShellRef.current) void exitGameFullscreen().catch(() => {});
+            onExitSavedEndless();
+          }}><LogOut size={18} />返回趣味模式</button>}
+          <button className="action-button" disabled={saveBusy} onClick={() => { setShowSaveDialog(false); useTDStore.setState({ running: true }); }}><Play size={18} />继续游戏</button>
+        </footer>
+      </dialog>}
       {!suspended && !orientationBlocked && (showRestrictions || (mode === 'lab' && sunFailure)) && (
         <dialog ref={restrictionDialogRef} className="game-fullscreen-dialog" aria-labelledby="game-restriction-title"
           onCancel={event => event.preventDefault()}>
@@ -575,6 +619,12 @@ export default function TDGame({ onWin, onLose, onExit, tutorialMode = false, on
           <span className="game-combo-label">COMBO</span>
         </div>
           <div className="game-actions">
+            {mode === 'endless' && onSaveEndless && <button className="action-button game-control" title="保存无尽进度" aria-label="保存无尽进度"
+              disabled={lives <= 0 || saveBusy} onClick={() => {
+                useTDStore.setState({ running: false });
+                setSaveMessage(null); setSaveError(null); setShowSaveDialog(true);
+                void handleSave();
+              }}><Save size={18} />{!isPhone && '保存'}</button>}
             <button onClick={togglePause} className="action-button game-control" title={running ? '暂停' : '继续'} aria-label={running ? '暂停' : '继续'}>
               {running ? <Pause size={18} /> : <Play size={18} />}{!isPhone && (running ? '暂停' : '继续')}
             </button>

@@ -14,52 +14,72 @@ import {
   getEndlessModeMinimumDurationSeconds,
 } from '../src/td/funModes';
 
-test('endless monster levels rise once every two waves', () => {
+test('endless monster levels start at one and rise by two every wave', () => {
   assert.equal(getEndlessModeMonsterLevel(1), 1);
-  assert.equal(getEndlessModeMonsterLevel(2), 1);
-  assert.equal(getEndlessModeMonsterLevel(3), 2);
-  assert.equal(getEndlessModeMonsterLevel(4), 2);
-  assert.equal(getEndlessModeMonsterLevel(5), 3);
-  assert.equal(getEndlessModeMonsterLevel(100), 50);
+  assert.equal(getEndlessModeMonsterLevel(2), 3);
+  assert.equal(getEndlessModeMonsterLevel(3), 5);
+  assert.equal(getEndlessModeMonsterLevel(4), 7);
+  assert.equal(getEndlessModeMonsterLevel(5), 9);
+  assert.equal(getEndlessModeMonsterLevel(50), 99);
+  assert.equal(getEndlessModeMonsterLevel(100), 199);
 });
 
 test('endless enemy pool unlocks milestone monsters', () => {
-  assert.equal(getEndlessModeEnemyPool(19).includes('bunker'), false);
-  assert.equal(getEndlessModeEnemyPool(20).includes('bunker'), true);
-  assert.equal(getEndlessModeEnemyPool(40).includes('balloonSoldier'), true);
-  assert.equal(getEndlessModeEnemyPool(60).includes('windEye'), true);
-  assert.equal(getEndlessModeEnemyPool(80).includes('freezer'), true);
+  for (const [wave, type] of [[10, 'bunker'], [20, 'balloonSoldier'], [30, 'windEye'], [40, 'freezer']] as const) {
+    assert.equal(getEndlessModeEnemyPool(wave - 1).includes(type), false);
+    assert.equal(getEndlessModeEnemyPool(wave).includes(type), true);
+    assert.equal(getEndlessModeEnemyPool(wave + 1).includes(type), true);
+  }
 });
 
 test('every endless wave contains exactly 50 enemies at 0.4 second intervals', () => {
   const wave = createEndlessModeWave(81, () => 0.25);
   assert.equal(wave.groups.reduce((sum, group) => sum + group.count, 0), ENDLESS_MODE_ENEMIES_PER_WAVE);
   assert.ok(wave.groups.every(group => group.interval === ENDLESS_MODE_SPAWN_INTERVAL));
-  assert.ok(wave.groups.every(group => group.level === 41));
+  assert.ok(wave.groups.every(group => group.level === 161));
   assert.ok(wave.groups.every(group => !group.isBoss));
 });
 
-test('every third wave after wave 100 includes one tank', () => {
-  assert.equal(createEndlessModeWave(101, () => 0).groups.some(group => group.type === 'tank'), false);
-  assert.equal(createEndlessModeWave(102, () => 0).groups.some(group => group.type === 'tank'), false);
-  const wave103 = createEndlessModeWave(103, () => 0);
-  assert.equal(wave103.groups.find(group => group.type === 'tank')?.count, 1);
-  assert.equal(wave103.groups.find(group => group.type === 'tank')?.isBoss, true);
-  assert.equal(wave103.groups.reduce((sum, group) => sum + group.count, 0), ENDLESS_MODE_ENEMIES_PER_WAVE);
+test('one tank appears at wave 50 and every third wave thereafter without exceeding 50 enemies', () => {
+  for (let waveNumber = 1; waveNumber <= 125; waveNumber++) {
+    const wave = createEndlessModeWave(waveNumber, () => 0);
+    const tanks = wave.groups.filter(group => group.type === 'tank');
+    const hasTank = waveNumber >= 50 && (waveNumber - 50) % 3 === 0;
+    assert.equal(tanks.length, hasTank ? 1 : 0, String(waveNumber));
+    if (hasTank) {
+      assert.equal(tanks[0].count, 1);
+      assert.equal(tanks[0].isBoss, true);
+    }
+    assert.ok(wave.groups.every(group => group.level === 1 + 2 * (waveNumber - 1)));
+    assert.equal(wave.groups.reduce((sum, group) => sum + group.count, 0), ENDLESS_MODE_ENEMIES_PER_WAVE);
+  }
 });
 
 test('endless rewards convert every eight common units into one legendary chest', () => {
   assert.deepEqual(getEndlessModeReward(192), {
     wavesCleared: 192,
-    coins: 9600,
-    chestTypes: ['legendary', 'common'],
+    coins: 19200,
+    chestTypes: ['legendary', 'legendary', 'legendary'],
   });
-  assert.deepEqual(getEndlessModeReward(220).chestTypes, ['legendary', 'rare', 'common']);
+  assert.deepEqual(getEndlessModeReward(220).chestTypes, ['legendary', 'legendary', 'legendary', 'rare', 'common']);
 });
 
-test('endless rewards grant fifty coins per cleared wave', () => {
-  for (const waves of [0, 1, 19, 20, 192, 220]) {
-    assert.equal(getEndlessModeReward(waves).coins, waves * 50);
+test('endless rewards grant one hundred coins per cleared wave', () => {
+  for (const waves of [0, 1, 7, 8, 19, 20, 192, 220]) {
+    assert.equal(getEndlessModeReward(waves).coins, waves * 100);
+  }
+});
+
+test('chest conversion preserves one common unit per eight cleared waves and prioritizes higher qualities', () => {
+  const units = { common: 1, rare: 2, epic: 4, legendary: 8 };
+  for (let waves = 0; waves <= 256; waves++) {
+    const { chestTypes } = getEndlessModeReward(waves);
+    assert.equal(chestTypes.reduce((sum, type) => sum + units[type], 0), Math.floor(waves / 8));
+    assert.deepEqual(chestTypes.map(type => units[type]), chestTypes.map(type => units[type]).sort((a, b) => b - a));
+    for (const type of ['common', 'rare', 'epic'] as const) assert.ok(chestTypes.filter(chest => chest === type).length <= 1);
+  }
+  for (const waves of [-1, NaN, Infinity]) {
+    assert.deepEqual(getEndlessModeReward(waves), { wavesCleared: 0, coins: 0, chestTypes: [] });
   }
 });
 
@@ -205,9 +225,9 @@ test('minimum reward duration matches the spawn schedule', () => {
   assert.equal(getEndlessModeMinimumDurationSeconds(0), 0);
   assert.ok(Math.abs(getEndlessModeMinimumDurationSeconds(1) - 29.6) < 1e-9);
   assert.ok(Math.abs(getEndlessModeMinimumDurationSeconds(2) - 51.2) < 1e-9);
-  assert.equal(getEndlessModeReward(19).chestTypes.length, 0);
-  assert.deepEqual(getEndlessModeReward(20).chestTypes, ['common']);
-  assert.deepEqual(getEndlessModeReward(40).chestTypes, ['rare']);
-  assert.deepEqual(getEndlessModeReward(80).chestTypes, ['epic']);
-  assert.deepEqual(getEndlessModeReward(160).chestTypes, ['legendary']);
+  assert.equal(getEndlessModeReward(7).chestTypes.length, 0);
+  assert.deepEqual(getEndlessModeReward(8).chestTypes, ['common']);
+  assert.deepEqual(getEndlessModeReward(16).chestTypes, ['rare']);
+  assert.deepEqual(getEndlessModeReward(32).chestTypes, ['epic']);
+  assert.deepEqual(getEndlessModeReward(64).chestTypes, ['legendary']);
 });
