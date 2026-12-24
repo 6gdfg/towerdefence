@@ -1,5 +1,5 @@
 import type { Position } from '../types/game';
-import { normalizeMapPaths, type MapPath } from './mapPath';
+import { normalizeMapPaths, type MapPath } from './mapPath.js';
 
 export interface MapSpec {
   id: number;
