@@ -27,6 +27,7 @@ export interface Enemy {
   armorBreakUntil?: number;
   elementHitTint?: { color: string; until: number };
   burnDamagePerSec?: number;
+  burnSourcePlant?: PlantType;
   burnUntil?: number;
   burnAccumulator?: number;
   knockbackX?: number;
@@ -55,8 +56,8 @@ export type TowerLevelKey = PlantType | `element:${ElementType}`;
 export type TowerLevelMap = Partial<Record<TowerLevelKey, number>>;
 export type CardLoadout = { plants: PlantType[]; elements: ElementType[] };
 
-export type AtBaseModeType = 'normal' | 'conveyor' | 'lastStand' | 'flexible' | 'whackAMole' | 'restricted';
-export type AtModeType = AtBaseModeType | 'phantom';
+export type AtBaseModeType = 'normal' | 'conveyor' | 'lastStand' | 'flexible' | 'whackAMole';
+export type AtModeType = AtBaseModeType | 'phantom' | 'restricted';
 export type ConveyorItem =
   | { kind: 'plant'; id: PlantType; weight?: number }
   | { kind: 'element'; id: ElementType; weight?: number };
@@ -100,6 +101,7 @@ export type AtModeConfig = {
     plants: PlantType[];
     hammerBaseDamage: number;
   };
+  /** @deprecated Restrictions are now an independent level option. */
   restrictions?: AtRestrictions;
 };
 
@@ -273,6 +275,8 @@ export interface TDState {
   running: boolean;
   gameTime: number;
   combo: number;
+  plantDamage?: Partial<Record<PlantType, number>>;
+  damageWeekKey?: string;
   gold: number;
   lives: number;
   maxLives: number;
@@ -298,6 +302,7 @@ export interface TDState {
   availablePlants: PlantType[];
   availableElements: ElementType[];
   atModeConfig?: AtModeConfig | null;
+  restrictions?: AtRestrictions;
   specialEnemyConfig?: SpecialEnemyConfig | null;
   conveyorQueue: ConveyorItem[];
   nextConveyorItemAt?: number | null;

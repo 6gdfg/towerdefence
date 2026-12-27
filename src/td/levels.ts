@@ -1,9 +1,12 @@
 import { BALANCE_LAB_LEVEL_DRAFTS } from './balanceDraft.generated';
 import { getChapterLevelLabel } from './chapters';
 import type { DifficultyCode } from './levelRatings';
-import type { AtModeConfig, ShapeType, SpecialEnemyConfig, WaveDef } from './types';
+import { buildGeneratedDifficultyRatings, GENERATED_LEVEL_DIFFICULTY_RATINGS } from './levelRatings';
+import { LEVEL_UNLOCK_REQUIREMENTS } from '../../shared/unlocks';
+import type { AtModeConfig, AtRestrictions, ShapeType, SpecialEnemyConfig, WaveDef } from './types';
 
 export interface LevelDifficultySpec {
+  restrictions?: AtRestrictions;
   name?: string;
   contributor?: string;
   startGold?: number;
@@ -18,6 +21,7 @@ export interface LevelDifficultySpec {
 }
 
 export interface LevelSpec {
+  restrictions?: AtRestrictions;
   id: string;
   name: string;
   contributor?: string;
@@ -50,6 +54,7 @@ export function getLevelSpecForDifficulty(level: LevelSpec, difficulty: Difficul
     autoStartFirstWave: override.autoStartFirstWave ?? level.autoStartFirstWave,
     firstWaveDelaySec: override.firstWaveDelaySec ?? level.firstWaveDelaySec,
     atModeConfig: override.atModeConfig ?? level.atModeConfig,
+    restrictions: override.restrictions ?? level.restrictions,
     specialEnemyConfig: override.specialEnemyConfig ?? level.specialEnemyConfig,
     unlockRewards: override.unlockRewards ?? level.unlockRewards,
     difficultyOverrides: level.difficultyOverrides,
@@ -171,6 +176,7 @@ function applyGeneratedDrafts(levels: LevelSpec[]): LevelSpec[] {
         autoStartFirstWave: draft.autoStartFirstWave,
         firstWaveDelaySec: draft.firstWaveDelaySec,
         atModeConfig: draft.atModeConfig,
+        restrictions: draft.restrictions,
         specialEnemyConfig: draft.specialEnemyConfig,
         unlockRewards: Array.isArray(draft.unlockRewards) ? [...draft.unlockRewards] : [],
       },
@@ -183,3 +189,17 @@ function applyGeneratedDrafts(levels: LevelSpec[]): LevelSpec[] {
 export const LEVELS: LevelSpec[] = applyGeneratedDrafts(
   Array.from({ length: MANUAL_LEVEL_COUNT }, (_, index) => createManualLevelSlot(index + 1)),
 );
+
+export function applyLocalLevelDrafts(drafts: typeof BALANCE_LAB_LEVEL_DRAFTS) {
+  BALANCE_LAB_LEVEL_DRAFTS.splice(0, BALANCE_LAB_LEVEL_DRAFTS.length, ...drafts);
+  LEVELS.splice(0, LEVELS.length, ...applyGeneratedDrafts(
+    Array.from({ length: MANUAL_LEVEL_COUNT }, (_, index) => createManualLevelSlot(index + 1)),
+  ));
+  for (const key of Object.keys(GENERATED_LEVEL_DIFFICULTY_RATINGS)) delete GENERATED_LEVEL_DIFFICULTY_RATINGS[key];
+  Object.assign(GENERATED_LEVEL_DIFFICULTY_RATINGS, buildGeneratedDifficultyRatings());
+  const stars = { EZ: 1, HD: 2, IN: 3, AT: 3 } as const;
+  LEVEL_UNLOCK_REQUIREMENTS.splice(0, LEVEL_UNLOCK_REQUIREMENTS.length, ...drafts.flatMap(draft =>
+    (draft.unlockRewards ?? []).map(itemId => ({ level: draft.levelNumber, difficulty: draft.difficulty,
+      star: stars[draft.difficulty], itemId })),
+  ));
+}

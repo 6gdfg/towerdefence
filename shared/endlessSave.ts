@@ -7,7 +7,7 @@ export const ENDLESS_SAVE_MAX_BYTES = 1024 * 1024;
 const MAX_NUMBER = 1e12;
 const SHAPES = ['circle', 'triangle', 'square', 'healer', 'evilSniper', 'rager', 'summoner', 'igniter', 'armored', 'iceShell', 'freezer', 'taunter', 'purifier', 'angryWriter', 'bunker', 'windShield', 'windEye', 'balloonSoldier', 'armorRepairer', 'tank', 'jackInTheBox', 'goldFence'];
 const ELEMENTS: readonly string[] = ELEMENT_ITEM_IDS.map(id => id.slice(8));
-const STATE_KEYS = ['gameTime', 'combo', 'gold', 'lives', 'maxLives', 'enemies', 'towers', 'plantCovers', 'projectiles', 'singleUseCasts', 'windWalls', 'sunPickups', 'elementCooldowns', 'plantCooldowns', 'availablePlants', 'availableElements', 'towerLevelMap', 'autoCollectSun', 'waves', 'waveIndex', 'wavesCleared', 'endlessPendingClearWaves', 'isWaveActive', 'spawnCursor', 'nextWaveStartTime', 'nextSkySunAt'] as const;
+const STATE_KEYS = ['gameTime', 'combo', 'plantDamage', 'damageWeekKey', 'restrictions', 'gold', 'lives', 'maxLives', 'enemies', 'towers', 'plantCovers', 'projectiles', 'singleUseCasts', 'windWalls', 'sunPickups', 'elementCooldowns', 'plantCooldowns', 'availablePlants', 'availableElements', 'towerLevelMap', 'autoCollectSun', 'waves', 'waveIndex', 'wavesCleared', 'endlessPendingClearWaves', 'isWaveActive', 'spawnCursor', 'nextWaveStartTime', 'nextSkySunAt'] as const;
 type SavedProjectile = Omit<Projectile, 'expandingWave'> & {
   expandingWave?: { startedAt: number; maxRadius: number; hitIds: string[] };
 };
@@ -52,12 +52,32 @@ function safeJson(value: unknown, depth = 0): boolean {
   return record(value) && Object.keys(value).length <= 10000 && Object.entries(value).every(([key, item]) =>
     key !== '__proto__' && key !== 'prototype' && key !== 'constructor' && key.length <= 160 && safeJson(item, depth + 1));
 }
+function validRestrictions(value: unknown) {
+  if (value === undefined) return true;
+  if (!record(value)) return false;
+  const limits = ['maxLevel', 'maxTotalPlants', 'minEndSun', 'plantCooldownSec', 'maxPlantCards', 'maxElementCards'];
+  const plants = (cards: unknown) => ids(cards, PLANT_ITEM_IDS.length)
+    && cards.every(plant => (PLANT_ITEM_IDS as readonly string[]).includes(plant));
+  const elements = (cards: unknown) => ids(cards, ELEMENTS.length) && cards.every(element => ELEMENTS.includes(element));
+  return Object.keys(value).every(key => [...limits, 'bannedPlants', 'bannedElements', 'fixedCards', 'maxPerPlant'].includes(key))
+    && limits.every(key => value[key] === undefined || integer(value[key], key === 'maxLevel' ? 1 : 0))
+    && (value.bannedPlants === undefined || plants(value.bannedPlants))
+    && (value.bannedElements === undefined || elements(value.bannedElements))
+    && (value.fixedCards === undefined || (record(value.fixedCards)
+      && plants(value.fixedCards.plants) && elements(value.fixedCards.elements)))
+    && (value.maxPerPlant === undefined || (record(value.maxPerPlant) && Object.entries(value.maxPerPlant)
+      .every(([plant, limit]) => (PLANT_ITEM_IDS as readonly string[]).includes(plant) && integer(limit))));
+}
 
 export function isEndlessSnapshot(value: unknown): value is EndlessSnapshot {
   if (!record(value) || value.version !== ENDLESS_SAVE_VERSION || !integer(value.mapId, 1, 10000)
     || Object.keys(value).some(key => !['version', 'mapId', 'state'].includes(key)) || !record(value.state) || !safeJson(value)) return false;
   if (new TextEncoder().encode(JSON.stringify(value)).length > ENDLESS_SAVE_MAX_BYTES) return false;
   const state = value.state;
+  if (!validRestrictions(state.restrictions)) return false;
+  if (state.plantDamage !== undefined && (!record(state.plantDamage) || !Object.entries(state.plantDamage)
+    .every(([plant, damage]) => (PLANT_ITEM_IDS as readonly string[]).includes(plant) && number(damage, 0)))) return false;
+  if (state.damageWeekKey !== undefined && (typeof state.damageWeekKey !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(state.damageWeekKey))) return false;
   if (Object.keys(state).some(key => !(STATE_KEYS as readonly string[]).includes(key))
     || !number(state.gameTime, 0) || !integer(state.combo, 0, MAX_NUMBER) || !number(state.gold, 0)
     || !integer(state.lives, 1, ENDLESS_MODE_LIVES) || state.maxLives !== ENDLESS_MODE_LIVES
@@ -92,6 +112,7 @@ export function isEndlessSnapshot(value: unknown): value is EndlessSnapshot {
     && optionalNumbers(entity, ['armorHp', 'maxArmorHp', 'level', 'slowPct', 'slowUntil', 'freezeUntil', 'armorBreakUntil', 'burnDamagePerSec', 'burnUntil', 'burnAccumulator', 'knockbackX', 'knockbackY', 'knockbackUntil', 'windProjectileKnockbackUntil', 'specialTimer', 'explosionAt', 'immobilizedUntil', 'speedBoostMultiplier', 'speedBoostUntil', 'newspaperStunUntil'])
     && optionalFlags(entity, ['isBoss', 'rewardGiven', 'comboCounted', 'deathEffectTriggered', 'newspaperEnraged'])
     && (entity.specialType === undefined || entity.specialType === 'charityAmbassador')
+    && (entity.burnSourcePlant === undefined || (PLANT_ITEM_IDS as readonly string[]).includes(entity.burnSourcePlant))
     && (entity.windPressure === undefined || (record(entity.windPressure) && position(entity.windPressure.pos) && number(entity.windPressure.radius, 0)))
     && (entity.elementHitTint === undefined || (record(entity.elementHitTint) && id(entity.elementHitTint.color) && number(entity.elementHitTint.until))))
     || !entities(state.towers, entity => state.availablePlants.includes(entity.type) && position(entity.pos)
@@ -121,7 +142,7 @@ export function isEndlessSnapshot(value: unknown): value is EndlessSnapshot {
 
 export function createEndlessSnapshot(state: TDState): EndlessSnapshot {
   if (state.mode !== 'endless' || state.lives <= 0 || state.activeMapId == null) throw new Error('当前对局无法保存。');
-  const saved: Record<string, unknown> = Object.fromEntries(STATE_KEYS.map(key => [key, state[key] ?? (['towerLevelMap', 'elementCooldowns', 'plantCooldowns'].includes(key) ? {} : null)]));
+  const saved: Record<string, unknown> = Object.fromEntries(STATE_KEYS.map(key => [key, state[key] ?? (['towerLevelMap', 'elementCooldowns', 'plantCooldowns', 'plantDamage'].includes(key) ? {} : ['damageWeekKey', 'restrictions'].includes(key) ? undefined : null)]));
   saved.projectiles = state.projectiles.map(projectile => ({ ...projectile, expandingWave: projectile.expandingWave
     ? { ...projectile.expandingWave, hitIds: [...projectile.expandingWave.hitIds] } : undefined }));
   // Only battle data is serialized; store actions and derived map geometry stay local.
@@ -133,7 +154,8 @@ export function createEndlessSnapshot(state: TDState): EndlessSnapshot {
 export function restoreEndlessSnapshot(snapshot: EndlessSnapshot): Partial<TDState> {
   if (!isEndlessSnapshot(snapshot)) throw new Error('存档版本不兼容或数据损坏。');
   const copy: EndlessSnapshot = JSON.parse(JSON.stringify(snapshot));
-  return { ...copy.state, running: false, damagePopups: [], projectiles: copy.state.projectiles.map(projectile => ({
+  return { ...copy.state, plantDamage: copy.state.plantDamage ?? {}, damageWeekKey: copy.state.damageWeekKey, restrictions: copy.state.restrictions,
+    running: false, damagePopups: [], projectiles: copy.state.projectiles.map(projectile => ({
     ...projectile, expandingWave: projectile.expandingWave ? { ...projectile.expandingWave, hitIds: new Set(projectile.expandingWave.hitIds) } : undefined,
   })) };
 }

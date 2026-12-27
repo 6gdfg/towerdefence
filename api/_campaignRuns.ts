@@ -1,5 +1,5 @@
 import { BALANCE_LAB_LEVEL_DRAFTS } from '../src/td/balanceDraft.generated.js';
-import { getAtRestrictions, getRestrictedCardPool } from '../src/td/atMode.js';
+import { getRestrictions, getRestrictedCardPool } from '../src/td/atMode.js';
 import type { ElementType } from '../src/td/types.js';
 import { DEFAULT_UNLOCKED_ITEMS, ELEMENT_ITEM_IDS, PLANT_ITEM_IDS } from '../shared/unlocks.js';
 import { createId, getSql } from './_db.js';
@@ -62,14 +62,14 @@ export async function startCampaignRun(playerId: string, body: Record<string, un
   if (draft.difficulty === 'AT' ? !truthy(own?.in_full_health_clear) : STARS[draft.difficulty] > unlockStar) {
     return { error: '该难度尚未解锁。', status: 403 };
   }
-  const rules = draft.difficulty === 'AT' ? getAtRestrictions(draft.atModeConfig) : undefined;
+  const rules = getRestrictions(draft);
   if (rules && (rules.maxPlantCards != null || rules.maxElementCards != null)) {
     const rows = rules.fixedCards ? [] : await sql`SELECT item_id FROM unlocked_items WHERE player_id=${playerId} AND unlocked=TRUE`;
     const owned = new Set<string>([...DEFAULT_UNLOCKED_ITEMS, ...rows.map(row => String(row.item_id))]);
     const pool = getRestrictedCardPool(rules, {
       plants: PLANT_ITEM_IDS.filter(plant => owned.has(plant)),
       elements: ELEMENT_ITEM_IDS.filter(id => owned.has(id)).map(id => id.slice('element:'.length) as ElementType),
-    }, challenges.includes('elementless'));
+    }, challenges.includes('elementless'), draft.difficulty === 'AT' ? draft.atModeConfig : null);
     const cards = body.cards as { plants?: unknown; elements?: unknown } | undefined;
     if (!isValidCardSelection(cards?.plants, new Set(pool.plants), rules.maxPlantCards ?? pool.plants.length)
       || !isValidCardSelection(cards?.elements, new Set(pool.elements), rules.maxElementCards ?? pool.elements.length)) {
@@ -86,7 +86,8 @@ export async function startCampaignRun(playerId: string, body: Record<string, un
   await sql.transaction(tx => [
     tx`SELECT player_id FROM player_wallet WHERE player_id=${playerId} FOR UPDATE`,
     tx`INSERT INTO campaign_runs(player_id, run_id, config) VALUES (${playerId}, ${runId}, ${JSON.stringify(config)}::jsonb)
-      ON CONFLICT(player_id) DO UPDATE SET run_id=EXCLUDED.run_id, config=EXCLUDED.config, started_at=NOW(), completed=FALSE`,
+      ON CONFLICT(player_id) DO UPDATE SET run_id=EXCLUDED.run_id, config=EXCLUDED.config, started_at=NOW(), completed=FALSE,
+        task_report=NULL, task_recorded=FALSE`,
   ]);
   return { runId };
 }

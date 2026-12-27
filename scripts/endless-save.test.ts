@@ -78,6 +78,9 @@ test('invalid, defeated, oversized, inconsistent and unsupported snapshots are r
     (copy: any) => { copy.state.waveIndex = 3; },
     (copy: any) => { copy.state.availableElements = ['not-an-element']; },
     (copy: any) => { copy.state.waves[0].groups[0].count = 100000; },
+    (copy: any) => { copy.state.restrictions = { maxLevel: -1 }; },
+    (copy: any) => { copy.state.restrictions = { bannedPlants: 'sunflower' }; },
+    (copy: any) => { copy.state.restrictions = { fixedCards: {} }; },
   ]) {
     const copy = JSON.parse(JSON.stringify(snapshot)); modify(copy);
     assert.equal(isEndlessSnapshot(copy), false);
@@ -91,4 +94,33 @@ test('invalid, defeated, oversized, inconsistent and unsupported snapshots are r
   assert.equal(store.getState().gameTime, time);
   store.setState({ lives: 0 });
   assert.throws(() => createEndlessSnapshot(store.getState()));
+});
+
+test('damage totals survive saves and older snapshots without damage fields still load', () => {
+  const store = freshGame();
+  store.setState({ plantDamage: { bottleGrass: 2345.25 }, damageWeekKey: '2026-12-21' });
+  const snapshot = createEndlessSnapshot(store.getState());
+  restoreEndlessGame(snapshot);
+  assert.deepEqual(store.getState().plantDamage, { bottleGrass: 2345.25 });
+  assert.equal(store.getState().damageWeekKey, '2026-12-21');
+  const older = JSON.parse(JSON.stringify(snapshot));
+  delete older.state.plantDamage;
+  delete older.state.damageWeekKey;
+  assert.equal(isEndlessSnapshot(older), true);
+  restoreEndlessGame(older);
+  assert.deepEqual(store.getState().plantDamage, {});
+  assert.equal(store.getState().running, false);
+});
+
+test('independent restrictions survive saves and cannot leak into an older unrestricted snapshot', () => {
+  const store = freshGame();
+  const unrestricted = createEndlessSnapshot(store.getState());
+  const restrictions = { maxLevel: 3, minEndSun: 500, bannedPlants: ['sunflower' as const],
+    maxPerPlant: { bottleGrass: 2 }, fixedCards: { plants: ['bottleGrass' as const], elements: ['fire' as const] } };
+  store.setState({ restrictions });
+  const snapshot = createEndlessSnapshot(store.getState());
+  restoreEndlessGame(snapshot);
+  assert.deepEqual(store.getState().restrictions, restrictions);
+  restoreEndlessGame(unrestricted);
+  assert.equal(store.getState().restrictions, undefined);
 });

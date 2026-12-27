@@ -3,17 +3,17 @@ import { DEFAULT_UNLOCKED_ITEMS } from '../../shared/unlocks';
 import { formatLevelDraftSource, formatLevelRating, parseRatingText, RATING_FORMAT_ERROR, readLevelDraftSource, type BalanceLabLevelDraft } from '../../shared/balanceLabDraft';
 export type { BalanceLabLevelDraft } from '../../shared/balanceLabDraft';
 import { ELEMENT_TYPES, MONSTER_LABELS, PLANT_TYPES } from './appConfig';
-import { getLevelSpecForDifficulty, LEVELS, MONSTER_BASE_STATS } from './levels';
+import { applyLocalLevelDrafts, getLevelSpecForDifficulty, LEVELS, MONSTER_BASE_STATS } from './levels';
 import { createLabDifficultyRatings, type DifficultyCode, type LevelDifficultyRatings } from './levelRatings';
 import { MAPS } from './maps';
 import { countMapPaths } from './mapPath';
 import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG } from './plants';
-import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType } from './atMode';
+import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType, getRestrictions } from './atMode';
 import { getToken } from './authProgress';
 import { readApiJson } from './apiClient';
 import { getErrorMessage } from './errors';
 import RestrictionEditor, { normalizeRestrictions } from './RestrictionEditor';
-import type { AtBaseModeType, AtModeConfig, AtModeType, ConveyorItem, ElementType, PlantType, ShapeType, SpecialEnemyConfig, TowerLevelMap, WaveDef, WaveGroup } from './types';
+import type { AtBaseModeType, AtModeConfig, AtModeType, AtRestrictions, ConveyorItem, ElementType, PlantType, ShapeType, SpecialEnemyConfig, TowerLevelMap, WaveDef, WaveGroup } from './types';
 
 export type BalanceLabConfig = {
   sourceLevelId: string;
@@ -30,6 +30,7 @@ export type BalanceLabConfig = {
   towerLevels: TowerLevelMap;
   waves: WaveDef[];
   atModeConfig?: AtModeConfig;
+  restrictions?: AtRestrictions;
   specialEnemyConfig: SpecialEnemyConfig;
   unlockRewards: string[];
 };
@@ -58,7 +59,6 @@ const AT_MODE_OPTIONS: Array<{ type: AtModeType; label: string }> = [
   { type: 'lastStand', label: '孤注一掷' },
   { type: 'flexible', label: '灵活多变' },
   { type: 'whackAMole', label: '打地鼠' },
-  { type: 'restricted', label: '限制模式' },
   { type: 'phantom', label: '神出鬼没' },
 ];
 
@@ -156,7 +156,6 @@ function normalizeUnlockRewards(value: unknown): string[] {
 }
 
 function createDefaultAtModeConfig(type: AtModeType = 'normal'): AtModeConfig {
-  if (type === 'restricted') return { type, restrictions: {} };
   if (type === 'phantom') {
     return { type, phantom: { subMode: 'normal' } };
   }
@@ -225,8 +224,6 @@ function normalizeAtModeConfig(config?: AtModeConfig | null): AtModeConfig {
     ? { type: 'phantom' as const, phantom: { subMode: baseType } }
     : { type: baseType };
 
-  if (baseType === 'restricted') return { ...identity, restrictions: normalizeRestrictions(config?.restrictions) };
-
   if (baseType === 'conveyor') {
     const conveyor = config?.conveyor ?? defaults.conveyor!;
     return {
@@ -272,6 +269,11 @@ function normalizeAtModeConfig(config?: AtModeConfig | null): AtModeConfig {
     };
   }
   return identity;
+}
+
+function normalizedRestrictions(config: { restrictions?: AtRestrictions; atModeConfig?: AtModeConfig | null }) {
+  const rules = getRestrictions(config);
+  return rules == null ? undefined : normalizeRestrictions(rules);
 }
 
 function normalizeSpecialEnemyConfig(config?: SpecialEnemyConfig | null): SpecialEnemyConfig {
@@ -335,6 +337,7 @@ function createConfigFromLevel(levelIndex: number, difficulty?: DifficultyCode):
     towerLevels: createTowerLevels(),
     waves: cloneWaves(waves),
     atModeConfig: targetDifficulty === 'AT' ? normalizeAtModeConfig(level.atModeConfig) : undefined,
+    restrictions: normalizedRestrictions(level),
     specialEnemyConfig: normalizeSpecialEnemyConfig(level.specialEnemyConfig),
     unlockRewards: normalizeUnlockRewards(level.unlockRewards),
   };
@@ -358,6 +361,7 @@ function normalizeConfig(config: BalanceLabConfig | null): BalanceLabConfig | nu
     atModeConfig: config.targetDifficulty === 'AT'
       ? normalizeAtModeConfig(config.atModeConfig ?? base.atModeConfig)
       : undefined,
+    restrictions: normalizedRestrictions(config),
     specialEnemyConfig: normalizeSpecialEnemyConfig(config.specialEnemyConfig ?? base.specialEnemyConfig),
     unlockRewards: normalizeUnlockRewards((config as Partial<BalanceLabConfig>).unlockRewards),
     contributor: typeof config.contributor === 'string' ? config.contributor.trim() : '',
@@ -398,6 +402,7 @@ function buildLevelDraft(config: BalanceLabConfig): BalanceLabLevelDraft {
     firstWaveDelaySec: config.firstWaveDelaySec,
     waves: cloneWaves(config.waves),
     atModeConfig: config.targetDifficulty === 'AT' ? normalizeAtModeConfig(config.atModeConfig) : undefined,
+    restrictions: normalizedRestrictions(config),
     specialEnemyConfig: normalizeSpecialEnemyConfig(config.specialEnemyConfig),
     unlockRewards: normalizeUnlockRewards(config.unlockRewards),
   };
@@ -427,6 +432,7 @@ function createConfigFromDraft(draft: BalanceLabLevelDraft, current: BalanceLabC
     towerLevels: current.towerLevels,
     waves: cloneWaves(draft.waves),
     atModeConfig: draft.difficulty === 'AT' ? normalizeAtModeConfig(draft.atModeConfig) : undefined,
+    restrictions: normalizedRestrictions(draft),
     specialEnemyConfig: normalizeSpecialEnemyConfig(draft.specialEnemyConfig),
     unlockRewards: normalizeUnlockRewards(draft.unlockRewards),
   };
@@ -517,6 +523,8 @@ function normalizeImportedDraft(value: unknown): BalanceLabLevelDraft | null {
     firstWaveDelaySec: Math.max(0, finiteNumber(value.firstWaveDelaySec, 0.8)),
     waves,
     atModeConfig: difficulty === 'AT' ? normalizeAtModeConfig(value.atModeConfig as AtModeConfig | undefined) : undefined,
+    restrictions: normalizedRestrictions({ restrictions: value.restrictions as AtRestrictions | undefined,
+      atModeConfig: value.atModeConfig as AtModeConfig | undefined }),
     specialEnemyConfig: normalizeSpecialEnemyConfig(value.specialEnemyConfig as SpecialEnemyConfig | undefined),
     unlockRewards: normalizeUnlockRewards(value.unlockRewards),
   };
@@ -936,7 +944,8 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
       if (!response.ok) {
         throw new Error(await response.text());
       }
-      const data = await response.json() as { file?: string; key?: string; count?: number };
+      const data = await response.json() as { file?: string; key?: string; count?: number; drafts?: BalanceLabLevelDraft[] };
+      if (Array.isArray(data.drafts)) applyLocalLevelDrafts(data.drafts);
       const keyText = data.key ? ` ${data.key}` : '';
       const countText = typeof data.count === 'number' ? `，共 ${data.count} 份配置` : '';
       setSaveStatus(`已保存并应用${keyText}${countText}：${data.file ?? 'src/td/balanceDraft.generated.ts'}`);
@@ -1222,11 +1231,6 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
             </div>
           )}
 
-          {atBaseModeType === 'restricted' && (
-            <RestrictionEditor key={config.sourceLevelId} rules={atModeConfig.restrictions ?? {}}
-              onChange={restrictions => updateAtModeConfig({ ...atModeConfig, restrictions })} />
-          )}
-
           {atBaseModeType === 'flexible' && (
             <div className="lab-at-panel">
               <div className="lab-form-grid">
@@ -1350,6 +1354,16 @@ export default function BalanceLabPage({ onBack, onStartTest }: BalanceLabPagePr
           )}
         </section>
       )}
+
+      <section className="soft-card lab-panel card-enter" style={{ opacity: 0, animationDelay: '0.08s' }}>
+        <div className="lab-panel-title"><span>限制条件</span></div>
+        <label className="lab-check">
+          <input type="checkbox" checked={config.restrictions != null} onChange={event => updateConfig({ restrictions: event.target.checked ? {} : undefined })} />
+          <span>启用限制</span>
+        </label>
+        {config.restrictions != null && <RestrictionEditor key={config.sourceLevelId + config.targetDifficulty} rules={config.restrictions}
+          onChange={restrictions => updateConfig({ restrictions })} />}
+      </section>
 
       <section className="soft-card lab-panel card-enter" style={{ opacity: 0, animationDelay: '0.085s' }}>
         <div className="lab-panel-title">

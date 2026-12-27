@@ -8,7 +8,8 @@
     { "source": "/tasks", "destination": "/index.html" },
     { "source": "/garden", "destination": "/index.html" },
     { "source": "/shop", "destination": "/index.html" },
-    { "source": "/admin", "destination": "/index.html" }
+    { "source": "/admin", "destination": "/index.html" },
+    { "source": "/test", "destination": "/index.html" }
   ]
 }
 

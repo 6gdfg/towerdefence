@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { defineConfig, type Plugin } from 'vite'
+import { defineConfig, normalizePath, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { parseRatingText, RATING_FORMAT_ERROR, stringifyLevelDraft } from './shared/balanceLabDraft'
 import { localEndlessPlugin } from './scripts/localEndlessPlugin'
@@ -124,11 +124,11 @@ function extractJsonConst(source: string, constName: string): unknown {
   return null;
 }
 
-async function readExistingDrafts(file: string) {
+async function readExistingDrafts(file: string, updatedSource?: string) {
   const drafts = new Map<string, BalanceDraftRecord>();
 
   try {
-    const source = await readFile(file, 'utf8');
+    const source = updatedSource ?? await readFile(file, 'utf8');
     const draftList = extractJsonConst(source, 'BALANCE_LAB_LEVEL_DRAFTS');
     if (Array.isArray(draftList)) {
       draftList.forEach(item => {
@@ -191,14 +191,23 @@ function buildUnlockDraftSource(drafts: BalanceDraftRecord[]) {
   return `export const GENERATED_LEVEL_UNLOCK_REQUIREMENTS: Array<{\n  level: number;\n  difficulty: 'EZ' | 'HD' | 'IN' | 'AT';\n  star: 1 | 2 | 3;\n  itemId: string;\n}> = ${JSON.stringify(requirements, null, 2)};\n`;
 }
 
-function balanceLabSavePlugin(): Plugin {
+export function balanceLabSavePlugin(): Plugin {
   return {
     name: 'td-balance-lab-save',
+    async handleHotUpdate(context) {
+      const draftFile = path.resolve(context.server.config.root, 'src/td/balanceDraft.generated.ts');
+      const unlockFile = path.resolve(context.server.config.root, 'shared/unlockDraft.generated.ts');
+      const changedFile = normalizePath(context.file);
+      if (changedFile !== normalizePath(draftFile) && changedFile !== normalizePath(unlockFile)) return;
+      const drafts = await readExistingDrafts(draftFile, changedFile === normalizePath(draftFile) ? await context.read() : undefined);
+      context.server.ws.send({ type: 'custom', event: 'td:balance-drafts-updated', data: { drafts: sortDrafts([...drafts.values()]) } });
+      return [];
+    },
     configureServer(server) {
       server.middlewares.use('/__td_lab_save', (req, res, next) => {
         if (req.method === 'GET') {
           const relativeFile = 'src/td/balanceDraft.generated.ts';
-          const file = path.resolve(process.cwd(), relativeFile);
+          const file = path.resolve(server.config.root, relativeFile);
 
           readExistingDrafts(file)
             .then(drafts => {
@@ -239,8 +248,8 @@ function balanceLabSavePlugin(): Plugin {
             }
 
             const relativeFile = 'src/td/balanceDraft.generated.ts';
-            const file = path.resolve(process.cwd(), relativeFile);
-            const unlockFile = path.resolve(process.cwd(), 'shared/unlockDraft.generated.ts');
+            const file = path.resolve(server.config.root, relativeFile);
+            const unlockFile = path.resolve(server.config.root, 'shared/unlockDraft.generated.ts');
             const drafts = parsed.replaceAll ? new Map<string, BalanceDraftRecord>() : await readExistingDrafts(file);
             const key = getDraftKey(draft);
             drafts.set(key, draft);
@@ -259,7 +268,7 @@ function balanceLabSavePlugin(): Plugin {
 
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ ok: true, file: relativeFile, key, count: drafts.size }));
+            res.end(JSON.stringify({ ok: true, file: relativeFile, key, count: drafts.size, drafts: sortDrafts(nextDrafts) }));
           } catch (error) {
             res.statusCode = 500;
             res.setHeader('Content-Type', 'text/plain');

@@ -41,7 +41,7 @@ ReactDOM.createRoot(document.getElementById('fixture')).render(React.createEleme
 before(async () => {
   if (!modulePath) return;
   const { chromium } = await import(pathToFileURL(modulePath).href);
-  browser = await chromium.launch({ headless: true, executablePath: process.env.TD_TEST_CHROMIUM });
+  browser = await chromium.launch({ headless: true, executablePath: process.env.TD_TEST_CHROMIUM, args: ['--disable-features=LocalNetworkAccessChecks'] });
   await mkdir('node_modules/.mobile-screenshots', { recursive: true });
 });
 after(async () => { await browser?.close(); });
@@ -959,6 +959,58 @@ test('small-phone hammer controls and multiple boss bars stay outside the map', 
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+for (const [width, height, phone, touch] of [[1440, 900, false, false], [1024, 768, false, true], [844, 390, true, true]] as const) {
+  test(`sunlight flowers fire with a plant still selected and keep element, cover and shovel actions at ${width}x${height}`, options, async () => {
+    const { context, page, errors } = await openFixture(width, height, phone, undefined, touch);
+    try {
+      const grid = await centralGrid(page);
+      const flowerCard = page.getByRole('button', { name: /^日光花，/ });
+      await flowerCard.scrollIntoViewIfNeeded();
+      await flowerCard.click();
+      let point = await screenPoint(page, grid);
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      assert.equal(await flowerCard.getAttribute('aria-pressed'), 'true');
+      await page.evaluate((pos: any) => {
+        const store = (window as any).__tdStore;
+        const first = store.getState().towers[0];
+        store.setState({ running: true, nextSkySunAt: null, gold: 1000, projectiles: [], towers: [first, { ...first, id: 'second-flower' }],
+          paths: [[{ x: pos.x + 2, y: pos.y }, { x: pos.x + 3, y: pos.y }]],
+          enemies: [{ id: 'flower-target', shape: 'circle', pos: { x: pos.x + 2, y: pos.y }, hp: 100000, maxHp: 100000,
+            speed: 0, leakDamage: 1, pathId: 0, pathIndex: 0, t: 0, progress: 0 }] });
+      }, grid);
+      await page.locator('[data-tower-id="second-flower"]').waitFor();
+      point = await screenPoint(page, grid);
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().gold), 980);
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.filter((tower: any) => tower.lastShotTime > 0).length), 2);
+      if (phone) await page.getByRole('tab', { name: '元素', exact: true }).click();
+      const fire = page.getByRole('button', { name: /^火元素，/ });
+      await fire.scrollIntoViewIfNeeded();
+      await fire.click();
+      point = await screenPoint(page, grid);
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers[0].element?.type), 'fire');
+      if (phone) await page.getByRole('tab', { name: '植物', exact: true }).click();
+      const cover = page.getByRole('button', { name: /^南瓜头，/ });
+      await cover.scrollIntoViewIfNeeded();
+      await cover.click();
+      point = await screenPoint(page, grid);
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().plantCovers.length), 1);
+      await page.getByRole('button', { name: '铲子', exact: true }).click();
+      point = await screenPoint(page, grid);
+      if (touch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      assert.equal(await page.evaluate(() => (window as any).__tdStore.getState().towers.length), 1);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
 
 for (const mode of ['lab', 'labPhantom']) {
   test(`AT laboratory removes card selection and safely re-exports old ${mode} caches`, options, async () => {

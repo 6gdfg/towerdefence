@@ -59,6 +59,7 @@ test('endless rewards convert every eight common units into one legendary chest'
   assert.deepEqual(getEndlessModeReward(192), {
     wavesCleared: 192,
     coins: 19200,
+    experience: 192,
     chestTypes: ['legendary', 'legendary', 'legendary'],
   });
   assert.deepEqual(getEndlessModeReward(220).chestTypes, ['legendary', 'legendary', 'legendary', 'rare', 'common']);
@@ -67,6 +68,7 @@ test('endless rewards convert every eight common units into one legendary chest'
 test('endless rewards grant one hundred coins per cleared wave', () => {
   for (const waves of [0, 1, 7, 8, 19, 20, 192, 220]) {
     assert.equal(getEndlessModeReward(waves).coins, waves * 100);
+    assert.equal(getEndlessModeReward(waves).experience, waves);
   }
 });
 
@@ -79,7 +81,7 @@ test('chest conversion preserves one common unit per eight cleared waves and pri
     for (const type of ['common', 'rare', 'epic'] as const) assert.ok(chestTypes.filter(chest => chest === type).length <= 1);
   }
   for (const waves of [-1, NaN, Infinity]) {
-    assert.deepEqual(getEndlessModeReward(waves), { wavesCleared: 0, coins: 0, chestTypes: [] });
+    assert.deepEqual(getEndlessModeReward(waves), { wavesCleared: 0, coins: 0, experience: 0, chestTypes: [] });
   }
 });
 

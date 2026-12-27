@@ -3,7 +3,7 @@ import { BALANCE_LAB_LEVEL_DRAFTS } from './balanceDraft.generated';
 export type DifficultyCode = 'EZ' | 'HD' | 'IN' | 'AT';
 export type LevelDifficultyRatings = Partial<Record<DifficultyCode, number>>;
 
-function buildGeneratedDifficultyRatings() {
+export function buildGeneratedDifficultyRatings() {
   const ratings: Record<string, Partial<Record<DifficultyCode, number>>> = {};
   BALANCE_LAB_LEVEL_DRAFTS.forEach(draft => {
     ratings[draft.sourceLevelId] = {

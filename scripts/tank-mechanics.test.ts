@@ -475,7 +475,7 @@ test('active fire deals double damage; active wind still damages without knockba
   assert.equal(useTDStore.getState().enemies[0].pos.x, 5);
 });
 
-test('tank clear uses a 3x3 square and respects pumpkin covers', () => {
+test('tank clear consumes covers inside its 3x3 square and leaves outside covers intact', () => {
   reset();
   const originalRandom = Math.random;
   Math.random = () => 0;
@@ -483,14 +483,41 @@ test('tank clear uses a 3x3 square and respects pumpkin covers', () => {
     useTDStore.setState({ gameTime: 19.9, enemies: [enemy()], towers: [
       tower('center', 'bottleGrass', 5, 3), tower('corner', 'bottleGrass', 6, 4),
       tower('protected', 'bottleGrass', 4, 3), tower('outside', 'bottleGrass', 7, 3),
-    ], plantCovers: [{ id: 'cover', type: 'pumpkinHead', towerId: 'protected' }] });
+    ], plantCovers: [{ id: 'cover', type: 'pumpkinHead', towerId: 'protected' },
+      { id: 'outside-cover', type: 'pumpkinHead', towerId: 'outside' }] });
     useTDStore.getState().update(0.2);
     assert.deepEqual(useTDStore.getState().towers.map(item => item.id), ['protected', 'outside']);
-    assert.equal(useTDStore.getState().plantCovers.length, 1);
+    assert.deepEqual(useTDStore.getState().plantCovers.map(cover => cover.id), ['outside-cover']);
     assert.ok(Math.abs(useTDStore.getState().enemies[0].specialTimer! - 40.1) < 1e-8);
   } finally {
     Math.random = originalRandom;
   }
+});
+
+test('a pumpkin protects once from the same tank, then the next clear destroys the plant', context => {
+  reset();
+  context.mock.method(Math, 'random', () => 0);
+  useTDStore.setState({ gameTime: 19.9, enemies: [enemy('tank', { speed: 0 })],
+    towers: [tower('protected', 'bottleGrass', 5, 3)],
+    plantCovers: [{ id: 'cover', type: 'pumpkinHead', towerId: 'protected' }] });
+  useTDStore.getState().update(0.2);
+  assert.deepEqual(useTDStore.getState().towers.map(tower => tower.id), ['protected']);
+  assert.equal(useTDStore.getState().plantCovers.length, 0);
+  useTDStore.getState().update(20);
+  assert.equal(useTDStore.getState().towers.length, 0);
+  assert.equal(useTDStore.getState().plantCovers.length, 0);
+});
+
+test('two tanks clearing in the same frame cannot reuse the same pumpkin protection', context => {
+  reset();
+  context.mock.method(Math, 'random', () => 0);
+  useTDStore.setState({ gameTime: 19.9, enemies: [enemy('first', { speed: 0 }), enemy('second', { speed: 0 })],
+    towers: [tower('protected', 'bottleGrass', 5, 3)],
+    plantCovers: [{ id: 'cover', type: 'pumpkinHead', towerId: 'protected' }] });
+  useTDStore.getState().update(0.2);
+  assert.equal(useTDStore.getState().towers.length, 0);
+  assert.equal(useTDStore.getState().plantCovers.length, 0);
+  assert.ok(useTDStore.getState().enemies.every(tank => Math.abs(tank.specialTimer! - 40.1) < 1e-8));
 });
 
 test('freeze pauses the clear countdown, including partial expiry frames', () => {

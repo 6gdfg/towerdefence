@@ -60,7 +60,7 @@ export default function TasksPage({ onBack }: TasksPageProps) {
       <div className="task-card-main">
         <div>
           <h3>{task.title}</h3>
-          <p>{task.progress} / {task.target}</p>
+          <p>{task.progress.toLocaleString('zh-CN')} / {task.target.toLocaleString('zh-CN')}</p>
         </div>
         <RewardLine task={task} />
       </div>
@@ -77,7 +77,7 @@ export default function TasksPage({ onBack }: TasksPageProps) {
 
   return (
     <>
-      <AuthBar />
+      <AuthBar wallet={payload?.wallet} />
       <main className="tasks-shell">
       <header className="tasks-header">
         <div>
@@ -95,11 +95,11 @@ export default function TasksPage({ onBack }: TasksPageProps) {
       {payload && (
         <div className="tasks-sections">
           <section>
-            <div className="tasks-section-title"><h2>每日任务</h2><span>每日 00:00 重置</span></div>
+            <div className="tasks-section-title"><h2>每日任务</h2><span>北京时间每日 00:00 重置</span></div>
             <div className="tasks-grid">{payload.daily.map(renderTask)}</div>
           </section>
           <section>
-            <div className="tasks-section-title"><h2>每周任务</h2><span>每周一 00:00 重置</span></div>
+            <div className="tasks-section-title"><h2>每周任务</h2><span>北京时间周一 00:00 重置</span></div>
             {payload.weekly.length > 0
               ? <div className="tasks-grid">{payload.weekly.map(renderTask)}</div>
               : <div className="soft-card tasks-empty-state"><strong>本周暂无任务</strong></div>}

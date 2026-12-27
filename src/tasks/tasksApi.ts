@@ -1,10 +1,11 @@
 import { getToken } from '../td/authProgress';
 import { readApiJson, requestApiJson } from '../td/apiClient';
+import type { TaskId } from '../../shared/tasks';
 
 export type TaskReward = { coins: number; coinsMax?: number; experience: number; diamonds: number };
 
 export type PlayerTask = {
-  id: 'dailySignIn' | 'levelClear' | 'chestOpen';
+  id: TaskId;
   title: string;
   progress: number;
   target: number;

@@ -117,6 +117,7 @@ export function getEndlessModeReward(wavesCleared: number) {
   return {
     wavesCleared: safeWaves,
     coins: safeWaves * ENDLESS_MODE_COIN_PER_WAVE,
+    experience: safeWaves,
     chestTypes,
   };
 }

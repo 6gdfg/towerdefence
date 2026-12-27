@@ -8168,6 +8168,276 @@ export const BALANCE_LAB_LEVEL_DRAFTS: BalanceLabLevelDraft[] = [
     "unlockRewards": [
       "cactus"
     ]
+  },
+  {
+    "sourceLevelId": "L18",
+    "levelNumber": 18,
+    "levelName": "3-2",
+    "contributor": "",
+    "difficulty": "EZ",
+    "rating": 10.8,
+    "mapId": 6,
+    "mapName": "内外穿插",
+    "startGold": 250,
+    "lives": 14,
+    "autoStartFirstWave": true,
+    "firstWaveDelaySec": 0.8,
+    "waves": [
+      {
+        "groups": [
+          {
+            "type": "armored",
+            "count": 4,
+            "interval": 0.4,
+            "level": 9,
+            "startDelay": 5
+          },
+          {
+            "type": "armorRepairer",
+            "count": 10,
+            "interval": 0.4,
+            "level": 14,
+            "startDelay": 7
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "balloonSoldier",
+            "count": 3,
+            "interval": 0.4,
+            "level": 17,
+            "startDelay": 3
+          },
+          {
+            "type": "circle",
+            "count": 15,
+            "interval": 0.4,
+            "level": 20,
+            "startDelay": 8
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "goldFence",
+            "count": 8,
+            "interval": 0.4,
+            "level": 25,
+            "startDelay": 3
+          },
+          {
+            "type": "evilSniper",
+            "count": 30,
+            "interval": 0.4,
+            "level": 11,
+            "startDelay": 8
+          },
+          {
+            "type": "angryWriter",
+            "count": 1,
+            "interval": 0.4,
+            "level": 77,
+            "isBoss": true,
+            "startDelay": 12,
+            "bossSpeed": 0.2
+          }
+        ]
+      }
+    ],
+    "restrictions": {
+      "minEndSun": 5000
+    },
+    "specialEnemyConfig": {
+      "enabled": false,
+      "type": "charityAmbassador",
+      "chance": 0.1
+    },
+    "unlockRewards": []
+  },
+  {
+    "sourceLevelId": "L18",
+    "levelNumber": 18,
+    "levelName": "3-2",
+    "contributor": "",
+    "difficulty": "HD",
+    "rating": 13.3,
+    "mapId": 6,
+    "mapName": "内外穿插",
+    "startGold": 400,
+    "lives": 12,
+    "autoStartFirstWave": true,
+    "firstWaveDelaySec": 0.8,
+    "waves": [
+      {
+        "groups": [
+          {
+            "type": "circle",
+            "count": 14,
+            "interval": 0.65,
+            "level": 16,
+            "startDelay": 6
+          },
+          {
+            "type": "square",
+            "count": 6,
+            "interval": 0.9,
+            "level": 14,
+            "startDelay": 10
+          },
+          {
+            "type": "goldFence",
+            "count": 4,
+            "interval": 1.4,
+            "level": 5,
+            "startDelay": 13
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "armored",
+            "count": 10,
+            "interval": 0.8,
+            "level": 26,
+            "startDelay": 2
+          },
+          {
+            "type": "goldFence",
+            "count": 8,
+            "interval": 1,
+            "level": 18,
+            "startDelay": 4
+          },
+          {
+            "type": "armorRepairer",
+            "count": 2,
+            "interval": 3,
+            "level": 22,
+            "startDelay": 8
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "circle",
+            "count": 18,
+            "interval": 0.45,
+            "level": 34,
+            "startDelay": 0
+          },
+          {
+            "type": "triangle",
+            "count": 12,
+            "interval": 0.65,
+            "level": 32,
+            "startDelay": 4
+          },
+          {
+            "type": "balloonSoldier",
+            "count": 3,
+            "interval": 3,
+            "level": 25,
+            "startDelay": 10
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "goldFence",
+            "count": 10,
+            "interval": 0.8,
+            "level": 35,
+            "startDelay": 0
+          },
+          {
+            "type": "iceShell",
+            "count": 8,
+            "interval": 1,
+            "level": 38,
+            "startDelay": 4
+          },
+          {
+            "type": "armorRepairer",
+            "count": 3,
+            "interval": 3,
+            "level": 34,
+            "startDelay": 8
+          },
+          {
+            "type": "goldFence",
+            "count": 1,
+            "interval": 0.4,
+            "level": 65,
+            "startDelay": 16,
+            "isBoss": true,
+            "bossSpeed": 0.85
+          }
+        ]
+      },
+      {
+        "groups": [
+          {
+            "type": "bunker",
+            "count": 1,
+            "interval": 0.4,
+            "level": 110,
+            "startDelay": 0,
+            "isBoss": true,
+            "bossSpeed": 0.65
+          },
+          {
+            "type": "goldFence",
+            "count": 10,
+            "interval": 0.9,
+            "level": 46,
+            "startDelay": 4
+          },
+          {
+            "type": "armored",
+            "count": 8,
+            "interval": 1,
+            "level": 48,
+            "startDelay": 8
+          },
+          {
+            "type": "armorRepairer",
+            "count": 3,
+            "interval": 3,
+            "level": 42,
+            "startDelay": 12
+          },
+          {
+            "type": "evilSniper",
+            "count": 6,
+            "interval": 1.6,
+            "level": 38,
+            "startDelay": 16
+          },
+          {
+            "type": "balloonSoldier",
+            "count": 3,
+            "interval": 4,
+            "level": 34,
+            "startDelay": 24
+          }
+        ]
+      }
+    ],
+    "restrictions": {
+      "maxTotalPlants": 24
+    },
+    "specialEnemyConfig": {
+      "enabled": false,
+      "type": "charityAmbassador",
+      "chance": 0.1
+    },
+    "unlockRewards": []
   }
 ];
 

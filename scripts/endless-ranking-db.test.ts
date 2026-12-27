@@ -10,6 +10,9 @@ import { createEndlessSnapshot } from '../shared/endlessSave';
 import { useTDStore } from '../src/td/store';
 import { buildInitialEndlessWaves } from '../src/td/funModes';
 import { MAPS, getPlantGrid } from '../src/td/maps';
+import { getTaskWeekKey } from '../shared/taskDamage';
+import { BASE_PLANTS_CONFIG } from '../src/td/plants';
+import { compactRewardNotifications } from '../api/_notificationRetention';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 
 type Db = { exec: (sql: string) => Promise<unknown>; query: (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, any>[] }>; close: () => Promise<void> };
@@ -156,6 +159,57 @@ async function dueWeek() {
 }
 
 const options = { skip: !modulePath };
+test('submission allowance migration retains only the latest day and subsequent submissions overwrite it', options, async () => {
+  await db.exec('ALTER TABLE player_daily_level_submission_limits DROP CONSTRAINT player_daily_level_submission_limits_pkey;'
+    + 'ALTER TABLE player_daily_level_submission_limits ADD PRIMARY KEY(player_id,submission_day);'
+    + "INSERT INTO player_daily_level_submission_limits(player_id,submission_day,submitted_count) VALUES ('a','2000-01-01',3),('a','2000-01-02',7),('b','2000-01-01',2)");
+  const migration = DATABASE_MIGRATIONS.find(migration => migration.id === '026_compact_submission_allowances')!;
+  for (const statement of migration.statements) await db.exec(statement);
+  assert.equal((await db.query('SELECT * FROM player_daily_level_submission_limits')).rows.length, 2);
+  assert.equal((await db.query("SELECT submitted_count FROM player_daily_level_submission_limits WHERE player_id='a'")).rows[0].submitted_count, 7);
+  const draft = BALANCE_LAB_LEVEL_DRAFTS[0];
+  const submitted = await request(submissions, { action: 'submit', submissionCode: 'export const BALANCE_LAB_LEVEL_DRAFT = ' + JSON.stringify({ ...draft, rating: 5.5 }) + ';' });
+  assert.equal(submitted.status, 201, JSON.stringify(submitted.data));
+  assert.equal((await db.query("SELECT * FROM player_daily_level_submission_limits WHERE player_id='a'")).rows.length, 1);
+  assert.equal((await db.query("SELECT submitted_count FROM player_daily_level_submission_limits WHERE player_id='a'")).rows[0].submitted_count, 1);
+});
+
+test('pending submissions have a bounded inventory without discarding existing drafts', options, async () => {
+  await db.exec("INSERT INTO level_submissions(submission_id,player_id,submitter_username,level_name,difficulty,submission_code)"
+    + " SELECT 'pending-' || n, 'a', 'Alice', '3-1', 'EZ', '{}' FROM generate_series(1,20) AS n");
+  const draft = BALANCE_LAB_LEVEL_DRAFTS[0];
+  const submitted = await request(submissions, { action: 'submit', submissionCode: 'export const BALANCE_LAB_LEVEL_DRAFT = ' + JSON.stringify({ ...draft, rating: 5.5 }) + ';' });
+  assert.equal(submitted.status, 429);
+  assert.equal((await db.query('SELECT * FROM level_submissions')).rows.length, 20);
+});
+
+test('reward notices compact into 99 recent details and a summary without altering rewards or stale acknowledgements', options, async () => {
+  await db.exec("INSERT INTO player_notifications(notification_id,player_id,notification_type,payload,created_at)"
+    + " SELECT 'note-' || n,'a','level_submission_approved',jsonb_build_object('coins',5000,'experience',50),NOW()-(n*INTERVAL '1 second') FROM generate_series(1,150) AS n");
+  const first = await request(progress, { action: 'getNextNotification' });
+  assert.equal(first.data.notification.type, 'reward_summary');
+  assert.equal(first.data.notification.payload.count, 51);
+  assert.equal(first.data.notification.payload.coins, 255000);
+  assert.equal((await db.query('SELECT * FROM player_notifications')).rows.length, 100);
+  await db.exec("INSERT INTO player_notifications(notification_id,player_id,notification_type,payload)"
+    + " SELECT 'more-' || n,'a','endless_weekly_champion',jsonb_build_object('coins',20000,'experience',100) FROM generate_series(1,30) AS n");
+  await db.exec('BEGIN');
+  try {
+    const query = compactRewardNotifications(Object.assign(queuedSql, { query: (text: string, params: unknown[]) => ({ text, params }) }) as any, 'a') as Query;
+    await db.query(query.text, query.params); await db.exec('COMMIT');
+  } catch (error) { await db.exec('ROLLBACK'); throw error; }
+  assert.equal((await db.query('SELECT * FROM player_notifications')).rows.length, 100);
+  const summary = (await db.query("SELECT * FROM player_notifications WHERE notification_type='reward_summary'")).rows[0];
+  assert.equal(summary.payload.count, 81);
+  assert.notEqual(summary.notification_id, first.data.notification.id);
+  await request(progress, { action: 'markNotificationRead', notificationId: first.data.notification.id });
+  assert.equal((await db.query("SELECT * FROM player_notifications WHERE notification_type='reward_summary'")).rows.length, 1);
+  const totals = (await db.query("SELECT SUM((payload->>'coins')::bigint) AS coins,SUM((payload->>'experience')::bigint) AS exp FROM player_notifications")).rows[0];
+  assert.equal(Number(totals.coins), 150 * 5000 + 30 * 20000);
+  assert.equal(Number(totals.exp), 150 * 50 + 30 * 100);
+  assert.equal(Number((await db.query("SELECT coins FROM player_wallet WHERE player_id='a'")).rows[0].coins), 0);
+});
+
 function endlessSnapshot() {
   const map = MAPS.find(map => map.id === 1)!;
   useTDStore.getState().loadLevel({ startGold: 500, lives: 15, waves: buildInitialEndlessWaves() },
@@ -230,6 +284,7 @@ test('ending an endless run deletes its save and settlement retries never grant 
   const finished = await request(progress, body);
   assert.equal(finished.status, 200, JSON.stringify(finished.data));
   assert.equal(finished.data.rewardCoins, 800);
+  assert.equal(finished.data.rewardExperience, 8);
   assert.deepEqual(finished.data.chestTypes, ['common']);
   assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
   const row = (await db.query('SELECT save_data, ended_at FROM endless_mode_claims')).rows[0];
@@ -238,8 +293,20 @@ test('ending an endless run deletes its save and settlement retries never grant 
   assert.equal((await request(progress, { ...save, revision: 1 })).status, 409);
   assert.equal((await request(progress, { action: 'resumeEndlessRun', runId: started.runId, revision: 1 })).status, 409);
   assert.equal((await request(progress, body)).data.rewardCoins, 800);
-  assert.equal(Number((await db.query("SELECT coins FROM player_wallet WHERE player_id='a'")).rows[0].coins), 800);
+  assert.equal((await request(progress, body)).data.rewardExperience, 8);
+  const wallet = (await db.query("SELECT coins, experience FROM player_wallet WHERE player_id='a'")).rows[0];
+  assert.equal(Number(wallet.coins), 800);
+  assert.equal(Number(wallet.experience), 8);
   assert.equal((await db.query('SELECT * FROM chests')).rows.length, 1);
+});
+
+test('old settled endless claims stay unchanged when retried after experience is introduced', options, async () => {
+  const finished = await finish(16);
+  await db.exec("UPDATE endless_mode_claims SET reward_experience=0; UPDATE player_wallet SET experience=0");
+  const result = await request(progress, { action: 'claimEndlessReward', runId: finished.runId, wavesCleared: 16 });
+  assert.equal(result.status, 200);
+  assert.equal(result.data.rewardExperience, 0);
+  assert.equal(Number((await db.query("SELECT experience FROM player_wallet WHERE player_id='a'")).rows[0].experience), 0);
 });
 
 test('an endless credit failure still invalidates the save and allows the same reward to be retried', options, async () => {
@@ -262,6 +329,120 @@ test('abandoning an endless run deletes its snapshot without rewards', options, 
   assert.equal((await request(progress, { action: 'getEndlessSave' })).data.save, null);
   assert.equal((await db.query('SELECT * FROM endless_mode_claims')).rows.length, 0);
   assert.equal((await db.query('SELECT * FROM chests')).rows.length, 0);
+});
+
+async function fixedWeeklyTasks() {
+  const payload = (await request(tasks)).data;
+  const rows = await db.query("SELECT progress FROM player_task_progress WHERE player_id='a'");
+  const progress = rows.rows[0].progress;
+  progress.weeklyDamage = [{ plant: 'bottleGrass', target: 16000, progress: 0, claimed: false },
+    { plant: 'bubbleTree', target: 40000, progress: 0, claimed: false }];
+  await db.query("UPDATE player_task_progress SET progress=$1 WHERE player_id='a'", [JSON.stringify(progress)]);
+  return payload;
+}
+
+test('weekly damage assignments persist and use two distinct attack plants with valid cost multiples', options, async () => {
+  const first = (await request(tasks)).data;
+  const second = (await request(tasks)).data;
+  assert.deepEqual(first.weekly, second.weekly);
+  assert.equal(first.weekly.length, 2);
+  const stored = (await db.query("SELECT progress FROM player_task_progress WHERE player_id='a'")).rows[0].progress;
+  assert.notEqual(stored.weeklyDamage[0].plant, stored.weeklyDamage[1].plant);
+  for (const task of stored.weeklyDamage) {
+    const plant = BASE_PLANTS_CONFIG[task.plant as keyof typeof BASE_PLANTS_CONFIG];
+    assert.ok(plant.damage > 0 && plant.cost > 0);
+    assert.ok(Number.isInteger(task.target / plant.cost) && task.target / plant.cost >= 200 && task.target / plant.cost <= 500);
+  }
+  for (const task of first.weekly) assert.deepEqual(task.reward, { coins: 20000, experience: 50, diamonds: 8 });
+});
+
+test('campaign damage is recorded once, ignores unrelated plants and grants each weekly reward once', options, async () => {
+  await fixedWeeklyTasks();
+  const body = await campaignBody('L1', 'EZ');
+  const damageReport = { plantDamage: { bottleGrass: 5000, bubbleTree: 2000, sniper: 100000 }, damageWeekKey: getTaskWeekKey(), gameTime: 5 };
+  assert.equal((await request(progress, { ...body, damageReport })).status, 200);
+  assert.equal((await request(progress, { ...body, damageReport })).status, 200);
+  let payload = (await request(tasks)).data;
+  assert.deepEqual(payload.weekly.map((task: any) => task.progress), [5000, 2000]);
+  const second = await campaignBody('L1', 'EZ');
+  await request(progress, { ...second, damageReport: { ...damageReport, plantDamage: { bottleGrass: 20000, bubbleTree: 45000 } } });
+  payload = (await request(tasks)).data;
+  assert.deepEqual(payload.weekly.map((task: any) => task.progress), [16000, 40000]);
+  const before = payload.wallet;
+  const race = await raceRequests(tasks, [{ action: 'claim', taskId: 'weeklyDamage0' }, { action: 'claim', taskId: 'weeklyDamage0' }]);
+  assert.deepEqual(race.map(result => result.status).sort(), [200, 400]);
+  assert.equal((await request(tasks, { action: 'claim', taskId: 'weeklyDamage1' })).status, 200);
+  payload = (await request(tasks)).data;
+  assert.equal(payload.wallet.coins, before.coins + 40000);
+  assert.equal(payload.wallet.diamonds, before.diamonds + 16);
+  assert.equal(payload.wallet.experience, before.experience + 100);
+  assert.ok(payload.weekly.every((task: any) => task.claimed));
+});
+
+test('failed campaign battles count damage without clear rewards and reject another player', options, async () => {
+  await fixedWeeklyTasks();
+  const run = await campaignBody('L1', 'EZ');
+  const body = { action: 'finishCampaignRun', runId: run.runId, endLives: 0,
+    damageReport: { plantDamage: { bottleGrass: 2000 }, damageWeekKey: getTaskWeekKey(), gameTime: 5 } };
+  assert.equal((await request(progress, body, {}, 'b')).status, 409);
+  assert.equal((await request(progress, { ...body, endLives: 1 })).status, 400);
+  assert.equal((await request(progress, body)).status, 200);
+  assert.equal((await request(progress, body)).status, 200);
+  const payload = (await request(tasks)).data;
+  assert.equal(payload.weekly[0].progress, 2000);
+  assert.equal(payload.daily.find((task: any) => task.id === 'levelClear').complete, false);
+  assert.equal(payload.wallet.coins, 0);
+  assert.equal((await db.query('SELECT * FROM chests')).rows.length, 0);
+});
+
+test('endless saved damage is counted only at final settlement and report retries cannot double it', options, async () => {
+  await fixedWeeklyTasks();
+  const started = (await request(progress, { action: 'startEndlessRun' })).data;
+  const snapshot = endlessSnapshot();
+  snapshot.state.plantDamage = { bottleGrass: 2000 };
+  snapshot.state.damageWeekKey = getTaskWeekKey();
+  assert.equal((await request(progress, { action: 'saveEndlessRun', runId: started.runId, revision: 0, snapshot })).status, 200);
+  assert.equal((await request(tasks)).data.weekly[0].progress, 0);
+  await db.exec("UPDATE endless_mode_claims SET started_at=NOW()-INTERVAL '1 day'");
+  const body = { action: 'claimEndlessReward', runId: started.runId, wavesCleared: 8,
+    damageReport: { plantDamage: { bottleGrass: 3000 }, damageWeekKey: getTaskWeekKey(), gameTime: 30 } };
+  assert.equal((await request(progress, body)).status, 200);
+  assert.equal((await request(progress, { ...body, damageReport: { ...body.damageReport, plantDamage: { bottleGrass: 10000 } } })).status, 200);
+  assert.equal((await request(tasks)).data.weekly[0].progress, 3000);
+});
+
+test('daily rollover preserves weekly tasks, weekly rollover resets them, and old-week damage is ignored', options, async () => {
+  await fixedWeeklyTasks();
+  let raw = (await db.query("SELECT progress FROM player_task_progress WHERE player_id='a'")).rows[0].progress;
+  raw.dailyKey = '2000-01-01'; raw.weeklyDamage[0].progress = 100; raw.gardenHarvest = { count: 3, claimed: true };
+  await db.query("UPDATE player_task_progress SET progress=$1 WHERE player_id='a'", [JSON.stringify(raw)]);
+  let payload = (await request(tasks)).data;
+  assert.equal(payload.weekly[0].progress, 100);
+  assert.equal(payload.daily.find((task: any) => task.id === 'gardenHarvest').progress, 0);
+  const body = await campaignBody('L1', 'EZ');
+  await request(progress, { ...body, damageReport: { plantDamage: { bottleGrass: 1000 }, damageWeekKey: '2000-01-03', gameTime: 5 } });
+  assert.equal((await request(tasks)).data.weekly[0].progress, 100);
+  raw = (await db.query("SELECT progress FROM player_task_progress WHERE player_id='a'")).rows[0].progress;
+  raw.weeklyKey = '2000-01-03'; raw.weeklyDamage[0].claimed = true;
+  await db.query("UPDATE player_task_progress SET progress=$1 WHERE player_id='a'", [JSON.stringify(raw)]);
+  payload = (await request(tasks)).data;
+  assert.ok(payload.weekly.every((task: any) => !task.claimed && task.progress === 0));
+  assert.deepEqual((await request(tasks)).data.weekly, payload.weekly);
+});
+
+test('garden harvest daily task counts consumed plant and chest crops only, is atomic and rewards once', options, async () => {
+  await db.exec("INSERT INTO player_garden(player_id) VALUES ('a'); INSERT INTO garden_plots(player_id,plot_index,seed_type,target_item,ready_at) VALUES"
+    + " ('a',0,'plant','bottleGrass',NOW()-INTERVAL '1 hour'),('a',1,'plant','bottleGrass',NOW()-INTERVAL '1 hour'),"
+    + " ('a',2,'chest',NULL,NOW()-INTERVAL '1 hour'),('a',3,'plant','bottleGrass',NOW()+INTERVAL '1 hour')");
+  assert.equal((await request(garden, { action: 'harvestAll' })).status, 200);
+  let payload = (await request(tasks)).data;
+  assert.equal(payload.daily.find((task: any) => task.id === 'gardenHarvest').progress, 3);
+  assert.equal((await request(garden, { action: 'harvestAll' })).status, 400);
+  assert.equal((await request(tasks, { action: 'claim', taskId: 'gardenHarvest' })).status, 200);
+  assert.equal((await request(tasks, { action: 'claim', taskId: 'gardenHarvest' })).status, 400);
+  payload = (await request(tasks)).data;
+  assert.equal(payload.wallet.coins, 500);
+  assert.equal((await db.query("SELECT * FROM garden_plots WHERE player_id='a'")).rows.length, 1);
 });
 
 test('higher endless records replace the best; lower and equal scores preserve it', options, async () => {
@@ -475,6 +656,55 @@ test('restricted AT checks the selected cards and requires the configured final 
   } finally {
     draft.atModeConfig = originalMode;
   }
+});
+
+test('independent restrictions validate cards and final sun on EZ, HD and IN', options, async () => {
+  const { BALANCE_LAB_LEVEL_DRAFTS: drafts } = await server.ssrLoadModule('/src/td/balanceDraft.generated.ts') as {
+    BALANCE_LAB_LEVEL_DRAFTS: typeof BALANCE_LAB_LEVEL_DRAFTS;
+  };
+  await db.exec("INSERT INTO player_progress(player_id,level_id,max_star) VALUES ('a','L12',3)");
+  for (const difficulty of ['EZ', 'HD', 'IN'] as const) {
+    const draft = drafts.find(draft => draft.sourceLevelId === 'L13' && draft.difficulty === difficulty)!;
+    const original = draft.restrictions;
+    draft.restrictions = { fixedCards: { plants: ['sunflower', 'cactus'], elements: ['fire'] },
+      bannedPlants: ['sunflower'], maxPlantCards: 1, maxElementCards: 0, minEndSun: 600 };
+    try {
+      const start = { action: 'startCampaignRun', levelId: 'L13', difficulty };
+      assert.equal((await request(progress, start)).status, 400);
+      assert.equal((await request(progress, { ...start, cards: { plants: ['sunflower'], elements: [] } })).status, 400);
+      assert.equal((await request(progress, { ...start, cards: { plants: ['bottleGrass'], elements: [] } })).status, 400);
+      const opened = await request(progress, { ...start, cards: { plants: ['cactus'], elements: [] } });
+      assert.equal(opened.status, 200, JSON.stringify(opened.data));
+      await db.exec("UPDATE campaign_runs SET started_at=NOW()-INTERVAL '1 day' WHERE player_id='a'");
+      const clear = { action: 'setStar', runId: opened.data.runId, endLives: draft.lives, wavesCleared: draft.waves.length };
+      assert.equal((await request(progress, clear)).status, 400);
+      assert.equal((await request(progress, { ...clear, endSun: 599 })).status, 400);
+      const completed = await request(progress, { ...clear, endSun: 600 });
+      assert.equal(completed.status, 200, JSON.stringify(completed.data));
+    } finally { draft.restrictions = original; }
+  }
+});
+
+test('conveyor card limits allow loan cards but reject banned cards and cards outside its pool', options, async () => {
+  const { BALANCE_LAB_LEVEL_DRAFTS: drafts } = await server.ssrLoadModule('/src/td/balanceDraft.generated.ts') as {
+    BALANCE_LAB_LEVEL_DRAFTS: typeof BALANCE_LAB_LEVEL_DRAFTS;
+  };
+  const draft = drafts.find(draft => draft.sourceLevelId === 'L13' && draft.difficulty === 'AT')!;
+  const originalMode = draft.atModeConfig;
+  const originalRules = draft.restrictions;
+  draft.atModeConfig = { type: 'conveyor', conveyor: { intervalSec: 1, maxQueue: 3, pool: [
+    { kind: 'plant', id: 'cactus' }, { kind: 'plant', id: 'sunflower' }, { kind: 'element', id: 'wind' },
+  ] } };
+  draft.restrictions = { bannedPlants: ['sunflower'], maxPlantCards: 1, maxElementCards: 1 };
+  try {
+    await db.exec("INSERT INTO player_progress(player_id,level_id,max_star,in_full_health_clear) VALUES ('a','L13',3,TRUE)");
+    const start = { action: 'startCampaignRun', levelId: 'L13', difficulty: 'AT' };
+    assert.equal((await request(progress, { ...start, cards: { plants: ['sunflower'], elements: [] } })).status, 400);
+    assert.equal((await request(progress, { ...start, cards: { plants: ['bottleGrass'], elements: [] } })).status, 400);
+    assert.equal((await request(progress, { ...start, cards: { plants: ['cactus'], elements: ['fire'] } })).status, 400);
+    const opened = await request(progress, { ...start, cards: { plants: ['cactus'], elements: ['wind'] } });
+    assert.equal(opened.status, 200, JSON.stringify(opened.data));
+  } finally { draft.atModeConfig = originalMode; draft.restrictions = originalRules; }
 });
 
 test('retries return the exact campaign reward once even after a later difficulty clear', options, async () => {
@@ -767,8 +997,8 @@ test('study retirement removes legacy records and keeps current game tasks and w
   }
   const current = await request(tasks);
   assert.equal(current.status, 200);
-  assert.deepEqual(current.data.daily.map((task: { id: string }) => task.id), ['dailySignIn', 'levelClear', 'chestOpen']);
-  assert.deepEqual(current.data.weekly, []);
+  assert.deepEqual(current.data.daily.map((task: { id: string }) => task.id), ['dailySignIn', 'levelClear', 'chestOpen', 'gardenHarvest']);
+  assert.equal(current.data.weekly.length, 2);
   assert.equal(current.data.daily[0].claimed, true);
   for (const taskId of ['levelClear', 'chestOpen']) {
     assert.equal((await request(tasks, { action: 'claim', taskId })).data.claimedReward.coins, 500);

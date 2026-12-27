@@ -4,8 +4,10 @@ import { createId, ensurePlayer, ensureTables, getSql } from './_db.js';
 import { getAuthPlayerId } from './_auth.js';
 import { getErrorMessage } from './_errors.js';
 import { formatLevelDraftSource, parseRatingText, RATING_FORMAT_ERROR, readLevelDraftSource } from '../shared/balanceLabDraft.js';
+import { compactRewardNotifications } from './_notificationRetention.js';
 
 const DAILY_SUBMISSION_LIMIT = 10;
+const MAX_PENDING_SUBMISSIONS = 20;
 const MAX_LEVEL_NAME_LENGTH = 120;
 const MAX_DIFFICULTY_LENGTH = 12;
 const MAX_CODE_LENGTH = 60_000;
@@ -88,19 +90,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const accountRows = await sql`SELECT username FROM user_accounts WHERE player_id=${playerId} LIMIT 1`;
       const submitterUsername = readText(accountRows[0]?.username, 64) || 'unknown';
       const submissionCode = buildSubmissionCode(submittedDraft, submitterUsername);
+      if (submissionCode.length > MAX_CODE_LENGTH) return res.status(400).json({ error: 'level submission is too large' });
       const submissionId = createId('level_submission');
       const dayRows = await sql`SELECT TO_CHAR(NOW() AT TIME ZONE 'Asia/Shanghai', 'YYYY-MM-DD') AS submission_day`;
       const submissionDay = String(dayRows[0]?.submission_day ?? '');
       if (!/^\d{4}-\d{2}-\d{2}$/.test(submissionDay)) {
         return res.status(500).json({ error: 'failed to resolve submission day' });
       }
-      const inserted = await sql`
-        WITH allowance AS (
+      const result = await sql.transaction(tx => [
+        tx`SELECT player_id FROM player_wallet WHERE player_id=${playerId} FOR UPDATE`,
+        tx`WITH allowance AS (
           INSERT INTO player_daily_level_submission_limits (player_id, submission_day, submitted_count)
-          VALUES (${playerId}, ${submissionDay}::date, 1)
-          ON CONFLICT (player_id, submission_day) DO UPDATE
-            SET submitted_count = player_daily_level_submission_limits.submitted_count + 1
-            WHERE player_daily_level_submission_limits.submitted_count < ${DAILY_SUBMISSION_LIMIT}
+          SELECT ${playerId}, ${submissionDay}::date, 1
+          WHERE (SELECT COUNT(*) FROM level_submissions WHERE player_id=${playerId}) < ${MAX_PENDING_SUBMISSIONS}
+          ON CONFLICT (player_id) DO UPDATE
+            SET submission_day=EXCLUDED.submission_day, submitted_count=CASE
+              WHEN player_daily_level_submission_limits.submission_day=EXCLUDED.submission_day
+                THEN player_daily_level_submission_limits.submitted_count+1 ELSE 1 END
+            WHERE player_daily_level_submission_limits.submission_day<>EXCLUDED.submission_day
+              OR player_daily_level_submission_limits.submitted_count < ${DAILY_SUBMISSION_LIMIT}
           RETURNING submitted_count
         )
         INSERT INTO level_submissions (
@@ -110,9 +118,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ${submissionId}, ${playerId}, ${submitterUsername}, ${levelName}, ${difficulty}, ${submissionCode}, NOW()
         FROM allowance
         RETURNING submitted_at, (SELECT submitted_count FROM allowance) AS submitted_count
-      `;
+        `,
+      ]) as unknown[][];
+      const inserted = result[1] as Array<{ submitted_count: number; submitted_at: unknown }>;
       if (inserted.length === 0) {
-        return res.status(429).json({ error: `daily submission limit reached (${DAILY_SUBMISSION_LIMIT})` });
+        return res.status(429).json({ error: `每日最多投稿 ${DAILY_SUBMISSION_LIMIT} 关，待审核投稿最多 ${MAX_PENDING_SUBMISSIONS} 关；请等待审核或次日再试。` });
       }
       return res.status(201).json({
         ok: true,
@@ -191,9 +201,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         SELECT
           (SELECT COUNT(*)::int FROM submitted) AS removed,
           (SELECT COUNT(*)::int FROM rewarded) AS rewarded,
-          (SELECT notification_id FROM notified LIMIT 1) AS notification_id
+          (SELECT notification_id FROM notified LIMIT 1) AS notification_id,
+          (SELECT player_id FROM submitted LIMIT 1) AS player_id
       `;
       const row = reviewed[0];
+      if (Number(row?.removed ?? 0) > 0) await sql.transaction(tx => [
+        tx`SELECT player_id FROM player_wallet WHERE player_id=${row.player_id} FOR UPDATE`,
+        compactRewardNotifications(tx, String(row.player_id)),
+      ]);
       return res.json({
         ok: true,
         removed: Number(row?.removed ?? 0) > 0,

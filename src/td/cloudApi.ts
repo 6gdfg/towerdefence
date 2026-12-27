@@ -1,6 +1,7 @@
 import { getToken, getUsername } from './authProgress';
 import { readApiJson, requestApiJson } from './apiClient';
 import type { EndlessCloudSave, EndlessSnapshot } from '../../shared/endlessSave';
+import type { BattleDamageReport } from '../../shared/taskDamage';
 
 export type ChestOpenResult = {
   shards: Record<string, number>;
@@ -53,6 +54,7 @@ export type EndlessModeRewardResult = {
   ok: boolean;
   wavesCleared: number;
   rewardCoins: number;
+  rewardExperience?: number;
   chestTypes: string[];
   chestInventoryFull?: boolean;
 };
@@ -71,13 +73,14 @@ function pendingEndlessRewardKey(localPlaytest = false) {
   return `td_endless_pending:${localStorage.getItem('td_player_id') || getUsername()}`;
 }
 
-export async function claimEndlessModeReward(runId: string, wavesCleared: number, localPlaytest = false) {
+export async function claimEndlessModeReward(runId: string, wavesCleared: number, localPlaytest = false, damageReport?: BattleDamageReport) {
   const key = pendingEndlessRewardKey(localPlaytest);
-  const pending = JSON.stringify({ runId, wavesCleared });
+  const pending = JSON.stringify({ runId, wavesCleared, ...(damageReport ? { damageReport } : {}) });
   try { localStorage.setItem(key, pending); } catch { /* Storage may be disabled. */ }
   let result: EndlessModeRewardResult | null;
   try {
-    result = await postEndlessAction<EndlessModeRewardResult>({ action: 'claimEndlessReward', runId, wavesCleared }, localPlaytest);
+    result = await postEndlessAction<EndlessModeRewardResult>({ action: 'claimEndlessReward', runId, wavesCleared,
+      ...(damageReport ? { damageReport } : {}) }, localPlaytest);
   } catch (cause) {
     if ((cause as { status?: number })?.status === 409) {
       try { if (localStorage.getItem(key) === pending) localStorage.removeItem(key); } catch { /* Storage may be disabled. */ }
@@ -93,11 +96,11 @@ export async function claimEndlessModeReward(runId: string, wavesCleared: number
 }
 
 async function retryPendingEndlessReward(localPlaytest = false) {
-  let pending: { runId?: unknown; wavesCleared?: unknown } | null = null;
+  let pending: { runId?: unknown; wavesCleared?: unknown; damageReport?: BattleDamageReport } | null = null;
   try { pending = JSON.parse(localStorage.getItem(pendingEndlessRewardKey(localPlaytest)) || 'null'); } catch { /* Ignore invalid local cache. */ }
   if (typeof pending?.runId === 'string' && Number.isInteger(pending.wavesCleared)) {
     try {
-      const settled = await claimEndlessModeReward(pending.runId, Number(pending.wavesCleared), localPlaytest);
+      const settled = await claimEndlessModeReward(pending.runId, Number(pending.wavesCleared), localPlaytest, pending.damageReport);
       if (!settled?.ok) throw new Error('上一局奖励尚未结算，请稍后重试');
     } catch (cause) {
       if ((cause as { status?: number })?.status !== 409) throw cause;
@@ -139,6 +142,10 @@ export async function startEndlessModeRun(replaceSave?: Pick<EndlessCloudSave, '
 
 export function abandonEndlessModeRun(runId: string, localPlaytest = false) {
   return postEndlessAction<{ ok: boolean }>({ action: 'abandonEndlessRun', runId }, localPlaytest);
+}
+
+export function finishCampaignTaskRun(runId: string, damageReport: BattleDamageReport) {
+  return postCloudAction<{ ok: boolean }>('/api/progress', { action: 'finishCampaignRun', runId, endLives: 0, damageReport });
 }
 
 export async function startCampaignModeRun(levelId: string, difficulty: string, challenges: string[], cards?: { plants: string[]; elements: string[] }) {

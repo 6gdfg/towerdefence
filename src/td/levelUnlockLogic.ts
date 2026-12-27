@@ -11,7 +11,7 @@ export const CORE_DIFFICULTY_STARS: Record<Exclude<DifficultyCode, 'AT'>, 1 | 2 
 export function getCoreDifficultyUnlockStar(levels: LevelSpec[], levelIndex: number, localPlaytest = false) {
   const level = levels[levelIndex];
   if (!level) return 0;
-  if (import.meta.env?.DEV && localPlaytest) return 3;
+  if (localPlaytest) return 3;
   if (levelIndex === 0) return 3;
 
   const previousLevel = levels[levelIndex - 1];
@@ -28,7 +28,7 @@ export function isAtDifficultyUnlocked(levels: LevelSpec[], levelIndex: number, 
   if (!level) return false;
   const ratings = getLevelDifficultyRatings(level.id, levelIndex + 1);
   return Boolean(hasLevelDifficultyDraft(level, 'AT') && typeof ratings.AT === 'number'
-    && ((import.meta.env?.DEV && localPlaytest) || getInFullHealthClearSync(level.id)));
+    && (localPlaytest || getInFullHealthClearSync(level.id)));
 }
 
 export function isDifficultyUnlocked(levels: LevelSpec[], levelIndex: number, difficulty: DifficultyCode, localPlaytest = false) {

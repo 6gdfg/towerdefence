@@ -16,6 +16,7 @@ export function restoreEndlessGame(snapshot: EndlessSnapshot) {
   useTDStore.getState().loadLevel({ startGold: ENDLESS_MODE_START_GOLD, lives: ENDLESS_MODE_LIVES, waves: snapshot.state.waves },
     { path: map.path, size: map.size, roadWidthCells: map.roadWidthCells, plantGrid: getPlantGrid(map) }, {
       mode: 'endless', towerLevels: snapshot.state.towerLevelMap,
+      restrictions: snapshot.state.restrictions,
       allowedPlants: snapshot.state.availablePlants, allowedElements: snapshot.state.availableElements,
       specialEnemyConfig: { enabled: true, type: 'charityAmbassador', chance: ENDLESS_MODE_SPECIAL_ENEMY_CHANCE },
       endlessWaveFactory: createEndlessModeWave,

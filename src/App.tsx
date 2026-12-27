@@ -19,7 +19,8 @@ import LevelStartTransition, { type LevelIntroPhase } from './td/LevelStartTrans
 import type { IntroMetadata } from './td/LevelIntro';
 import { getIntroMonsters } from './td/introLayout';
 import { INTRO_TIPS } from './td/introTips';
-import { startCampaignModeRun } from './td/cloudApi';
+import { startCampaignModeRun, finishCampaignTaskRun } from './td/cloudApi';
+import { getTaskWeekKey, type BattleDamageReport } from '../shared/taskDamage';
 import ChallengeConfigModal from './td/ChallengeConfigModal';
 import UpdateAnnouncementModal from './td/UpdateAnnouncementModal';
 import SubmissionRewardModal from './td/SubmissionRewardModal';
@@ -28,13 +29,13 @@ import EndlessSaveModal from './td/EndlessSaveModal';
 import { restoreEndlessGame } from './td/endlessSession';
 import { createEndlessSnapshot, type EndlessCloudSave } from '../shared/endlessSave';
 import { useTDStore } from './td/store';
-import { getLevelSpecForDifficulty, hasLevelDifficultyDraft, INTRODUCTION_LEVEL, LEVELS, MONSTER_BASE_STATS } from './td/levels';
+import { applyLocalLevelDrafts, getLevelSpecForDifficulty, hasLevelDifficultyDraft, INTRODUCTION_LEVEL, LEVELS, MONSTER_BASE_STATS } from './td/levels';
 import { MAPS, getPlantGrid, SPIRAL_MAP_ID } from './td/maps';
 import { fetchCloudProgress, getToken, clearAuth, markTutorialSeen, shouldShowTutorial } from './td/authProgress';
 import { clearCloudProgressCache, getUnlocked, setUnlocked as setUnlockedPersist, setStarCleared, hydrateCloudProgressCache, getUnlockedItems } from './td/progress';
 import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG } from './td/plants';
-import { AtModeConfig, ElementType, PlantType, ShapeType, TowerLevelMap, type CardLoadout } from './td/types';
-import { DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType, getAtRestrictions, getConveyorItemLevel, getRestrictedCardLevels, getRestrictedCardPool } from './td/atMode';
+import { AtModeConfig, ElementType, PlantType, ShapeType, TowerLevelMap, type AtRestrictions, type CardLoadout } from './td/types';
+import { DEFAULT_WHACK_A_MOLE_PLANTS, getAtBaseModeType, getRestrictions, getConveyorItemLevel, getRestrictedCardLevels, getRestrictedCardPool } from './td/atMode';
 import { abandonEndlessModeRun, acknowledgeReleaseAnnouncement, claimEndlessModeReward, craftLegendaryChest, deleteCloudAccount, getNextUnreadNotification, hasReadReleaseAnnouncement, markNotificationRead, openAllReadyChests, openChestReward, skipChestUnlock, startChestUnlock, startEndlessModeRun, upgradeCloudTower, getEndlessCloudSave, resumeEndlessModeRun, saveEndlessModeRun } from './td/cloudApi';
 import { ELEMENT_TYPES, PLANT_TYPES } from './td/appConfig';
 import { buildInitialEndlessWaves, buildInitialFunWaves, createEndlessModeWave, createFunModeWave, ENDLESS_MODE_FIRST_WAVE_DELAY, ENDLESS_MODE_LIVES, ENDLESS_MODE_MAX_ELEMENTS, ENDLESS_MODE_MAX_PLANTS, ENDLESS_MODE_SPECIAL_ENEMY_CHANCE, ENDLESS_MODE_START_GOLD, FUN_MODE_LABELS, type FunModeType } from './td/funModes';
@@ -53,6 +54,7 @@ import TasksPage from './tasks/TasksPage';
 import GardenPage from './garden/GardenPage';
 import ShopPage from './shop/ShopPage';
 import AdminPage from './td/AdminPage';
+import PlaytestLevelModal, { type PlaytestLevels } from './td/PlaytestLevelModal';
 type Stage = 'auth' | 'tutorial' | 'hub' | 'chapters' | 'select' | 'cardSelect' | 'playing' | 'won' | 'lost' | 'book' | 'ranking' | 'fun' | 'lab';
 type NonBookStage = Exclude<Stage, 'book' | 'ranking'>;
 type PageTransitionState = 'idle' | 'leaving' | 'entering';
@@ -99,6 +101,7 @@ type PendingCampaignClear = {
   endSun: number;
   wavesCleared: number;
   token: string | null;
+  damageReport: BattleDamageReport;
 };
 
 type SubmissionApprovalNotice = {
@@ -113,6 +116,12 @@ type SubmissionApprovalNotice = {
   bestWaves: number;
   coins: number;
   experience: number;
+} | {
+  type: 'reward_summary';
+  id: string;
+  count: number;
+  coins: number;
+  experience: number;
 };
 
 function getWhackAMolePlants(config: AtModeConfig): PlantType[] {
@@ -125,27 +134,62 @@ function hasChallenge(challenges: ChallengeId[], id: ChallengeId) {
   return challenges.includes(id);
 }
 
-function getRestrictionCardOptions(config: AtModeConfig | null | undefined, owned: CardLoadout, towerLevels: TowerLevelMap, elementless = false) {
-  const rules = getAtRestrictions(config);
+function getBattleDamageReport(): BattleDamageReport {
+  const state = useTDStore.getState();
+  const week = getTaskWeekKey();
+  return { plantDamage: state.damageWeekKey === week ? { ...state.plantDamage } : {}, damageWeekKey: week, gameTime: state.gameTime };
+}
+
+function getRestrictionCardOptions(config: AtModeConfig | null | undefined, owned: CardLoadout, towerLevels: TowerLevelMap, elementless = false, restrictions?: AtRestrictions, rating?: number) {
+  const rules = getRestrictions({ restrictions, atModeConfig: config });
   if (rules?.maxPlantCards == null && rules?.maxElementCards == null) return null;
-  const { plants: plantOptions, elements: elementOptions } = getRestrictedCardPool(rules, owned, elementless);
+  const { plants: plantOptions, elements: elementOptions } = getRestrictedCardPool(rules, owned, elementless, config);
+  let levels = towerLevels;
+  if (getAtBaseModeType(config) === 'conveyor' && rating != null) {
+    levels = { ...towerLevels };
+    for (const plant of plantOptions) levels[plant] = getConveyorItemLevel(rating, owned.plants.includes(plant), levels[plant]);
+    for (const element of elementOptions) {
+      const key = `element:${element}` as const;
+      levels[key] = getConveyorItemLevel(rating, owned.elements.includes(element), levels[key]);
+    }
+  } else if (getAtBaseModeType(config) === 'whackAMole') {
+    levels = { ...towerLevels };
+    for (const plant of plantOptions) if (!owned.plants.includes(plant)) levels[plant] = 1;
+  }
   return {
     plantOptions, elementOptions,
     maxPlants: rules.maxPlantCards ?? plantOptions.length,
     maxElements: rules.maxElementCards ?? elementOptions.length,
-    towerLevels: getRestrictedCardLevels(towerLevels, rules, owned),
+    towerLevels: getRestrictedCardLevels(levels, rules, owned),
     allowEmptyPlants: true,
   };
 }
 
-function App() {
-  const [isLoading, setIsLoading] = useState(true);
+function playtestHub(levels: PlaytestLevels): HubData {
+  const items = [...PLANT_TYPES, ...ELEMENT_TYPES.map(element => `element:${element}`)];
+  return { coins: 0, diamonds: 0, experience: 0, shards: {}, plantShards: {}, elementShards: {}, chests: [],
+    unlockedItems: items, towerLevels: Object.fromEntries(items.map(item => [item, item.startsWith('element:') ? levels.elements : levels.plants])) };
+}
+
+function App({ playtestLevels, onExitTest }: { playtestLevels?: PlaytestLevels; onExitTest?: () => void } = {}) {
+  const [isLoading, setIsLoading] = useState(!playtestLevels);
+  const [, setLocalDraftRevision] = useState(0);
+  useEffect(() => {
+    if (!import.meta.hot) return;
+    const updateDrafts = (data: { drafts: Parameters<typeof applyLocalLevelDrafts>[0] }) => {
+      applyLocalLevelDrafts(data.drafts);
+      setLocalDraftRevision(value => value + 1);
+    };
+    import.meta.hot.on('td:balance-drafts-updated', updateDrafts);
+    return () => import.meta.hot?.off('td:balance-drafts-updated', updateDrafts);
+  }, []);
   const [pageTransition, setPageTransition] = useState<PageTransitionState>('idle');
-  const [animationFinished, setAnimationFinished] = useState(false);
-  const [dataFinished, setDataFinished] = useState(false);
+  const [animationFinished, setAnimationFinished] = useState(Boolean(playtestLevels));
+  const [dataFinished, setDataFinished] = useState(Boolean(playtestLevels));
   const loadLevel = useTDStore(s => s.loadLevel);
   const wavesCleared = useTDStore(s => s.wavesCleared ?? 0);
   const [stage, setStage] = useState<Stage>(() => {
+    if (playtestLevels) return 'chapters';
     if (typeof window !== 'undefined') {
       if (window.location.pathname === '/book') {
         return getToken() ? 'book' : 'auth';
@@ -187,11 +231,11 @@ function App() {
   useEffect(() => () => clearTransitionTimers(), [clearTransitionTimers]);
 
   const goToBook = useCallback(() => {
-    if (typeof window !== 'undefined' && window.location.pathname !== '/book') {
+    if (!playtestLevels && typeof window !== 'undefined' && window.location.pathname !== '/book') {
       window.history.pushState({}, '', '/book');
     }
     navigateWithTransition('book');
-  }, [navigateWithTransition]);
+  }, [navigateWithTransition, playtestLevels]);
 
   const goToRanking = useCallback(() => {
     if (typeof window !== 'undefined' && window.location.pathname !== '/ranking') {
@@ -201,12 +245,12 @@ function App() {
   }, [navigateWithTransition]);
 
   const exitBook = useCallback(() => {
-    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+    if (!playtestLevels && typeof window !== 'undefined' && window.location.pathname !== '/') {
       window.history.pushState({}, '', '/');
     }
     const fallback = lastNonBookStageRef.current ?? (getToken() ? (shouldShowTutorial() ? 'tutorial' : 'hub') : 'auth');
     navigateWithTransition(fallback);
-  }, [navigateWithTransition]);
+  }, [navigateWithTransition, playtestLevels]);
 
   useEffect(() => {
     if (stage !== 'book' && stage !== 'ranking') {
@@ -281,9 +325,9 @@ function App() {
     }
   }, [stage]);
 
-  const [hub, setHub] = useState<HubData | null>(null);
-  const [localPlaytest, setLocalPlaytest] = useState(false);
-  const localPlaytestRef = useRef(false);
+  const [hub, setHub] = useState<HubData | null>(() => playtestLevels ? playtestHub(playtestLevels) : null);
+  const [localPlaytest, setLocalPlaytest] = useState(Boolean(playtestLevels));
+  const localPlaytestRef = useRef(Boolean(playtestLevels));
   const [hubLoadError, setHubLoadError] = useState<string | null>(null);
   const [showUpdateAnnouncement, setShowUpdateAnnouncement] = useState(false);
   const [confirmingUpdateAnnouncement, setConfirmingUpdateAnnouncement] = useState(false);
@@ -371,7 +415,7 @@ function App() {
   }, [stage, hub]);
 
   useEffect(() => {
-    if (!dataFinished || !getToken()) {
+    if (localPlaytestRef.current || !dataFinished || !getToken()) {
       setShowUpdateAnnouncement(false);
       return;
     }
@@ -408,6 +452,9 @@ function App() {
           coins: Number(notification.payload.coins ?? ENDLESS_CHAMPION_COINS),
           experience: Number(notification.payload.experience ?? ENDLESS_CHAMPION_EXPERIENCE),
         });
+      } else if (notification.type === 'reward_summary') {
+        setSubmissionApprovalNotice({ type: 'reward_summary', id: notification.id, count: Number(notification.payload.count ?? 0),
+          coins: Number(notification.payload.coins ?? 0), experience: Number(notification.payload.experience ?? 0) });
       } else {
         setSubmissionApprovalNotice(null);
       }
@@ -626,6 +673,7 @@ function App() {
     let killRewardOverride: number | null = null;
     const towerLevels: TowerLevelMap = hub?.towerLevels ? { ...hub.towerLevels } : {};
     const atModeConfig: AtModeConfig | null = difficulty === 'AT' ? (selectedLevel.atModeConfig ?? { type: 'normal' }) : null;
+    const restrictions = getRestrictions(selectedLevel);
     const atBaseModeType = getAtBaseModeType(atModeConfig);
     const elementlessChallenge = hasChallenge(challenges, 'elementless');
     const twilightForestChallenge = hasChallenge(challenges, 'twilightForest');
@@ -645,8 +693,9 @@ function App() {
           allowedElements,
           selectedCards: cards,
           disableElements: elementlessChallenge,
-          mode: atModeConfig ? 'at' : 'campaign',
+          mode: difficulty === 'AT' ? 'at' : 'campaign',
           atModeConfig,
+          restrictions,
           specialEnemyConfig: selectedLevel.specialEnemyConfig,
           maxLives: selectedLevel.lives,
           killRewardOverride,
@@ -739,9 +788,11 @@ function App() {
       { plants: PLANT_TYPES.filter(plant => items.has(plant)), elements: ELEMENT_TYPES.filter(element => items.has(`element:${element}`)) },
       hub?.towerLevels ?? {},
       hasChallenge(challenges, 'elementless'),
+      getRestrictions(selectedLevel),
+      rating,
     );
     if (cardOptions) {
-      setPendingCardSelect({ ...cardOptions, title: `${selectedLevel.name} AT · 选卡`, returnStage: stage,
+      setPendingCardSelect({ ...cardOptions, title: `${selectedLevel.name} ${difficulty} · 选卡`, returnStage: stage,
         onConfirm: (plants, elements) => playIntro({ plants, elements }) });
       navigateWithTransition('cardSelect');
       return;
@@ -961,6 +1012,7 @@ function App() {
     setPendingCardSelect(null);
 
     const atModeConfig = config.targetDifficulty === 'AT' ? (config.atModeConfig ?? { type: 'normal' }) : null;
+    const restrictions = getRestrictions(config);
     const atBaseModeType = getAtBaseModeType(atModeConfig);
     let allowedPlants: PlantType[] = [...PLANT_TYPES];
     let allowedElements: ElementType[] = [...ELEMENT_TYPES];
@@ -983,6 +1035,7 @@ function App() {
           selectedCards,
           mode: 'lab',
           atModeConfig,
+          restrictions,
           specialEnemyConfig: config.specialEnemyConfig,
           maxLives: config.lives,
           killRewardOverride,
@@ -1020,9 +1073,9 @@ function App() {
       });
     }
 
-    const cardOptions = getRestrictionCardOptions(atModeConfig, { plants: allowedPlants, elements: allowedElements }, towerLevels);
+    const cardOptions = getRestrictionCardOptions(atModeConfig, { plants: allowedPlants, elements: allowedElements }, towerLevels, false, restrictions);
     if (cardOptions) {
-      setPendingCardSelect({ ...cardOptions, title: `${config.levelName} AT · 测试选卡`, returnStage: 'lab',
+      setPendingCardSelect({ ...cardOptions, title: `${config.levelName} ${config.targetDifficulty} · 测试选卡`, returnStage: 'lab',
         onConfirm: (plants, elements) => {
           setPendingCardSelect(null);
           finalizeLabStart({ plants, elements });
@@ -1061,18 +1114,28 @@ function App() {
   const settleCampaignReward = useCallback(async () => {
     const pending = pendingCampaignClearRef.current;
     if (!pending || campaignRewardBusyRef.current) return;
+    const taskOnly = pending.endLives === 0;
     campaignRewardBusyRef.current = true;
     setCampaignRewardBusy(true);
     setCampaignRewardPending(true);
     try {
       const { levelIndex, currentDifficulty, currentStar } = pending;
       const L = LEVELS[levelIndex];
+      if (taskOnly) {
+        const result = await finishCampaignTaskRun(pending.runId, pending.damageReport);
+        if (!result?.ok) throw new Error('服务器未确认伤害统计，请重试。');
+        if (getToken() !== pending.token || pendingCampaignClearRef.current !== pending) return;
+        setCampaignRewardPending(false);
+        pendingCampaignClearRef.current = null;
+        return;
+      }
       const result = await setStarCleared(L.id, currentStar, {
         difficulty: currentDifficulty,
         runId: pending.runId,
         endLives: pending.endLives,
         endSun: pending.endSun,
         wavesCleared: pending.wavesCleared,
+        damageReport: pending.damageReport,
       });
       if (getToken() !== pending.token || pendingCampaignClearRef.current !== pending) return;
       if (!result?.ok) throw new Error('服务器未确认通关记录，请重试结算。');
@@ -1141,7 +1204,7 @@ function App() {
       void loadHub().then(() => setUnlockedState(getUnlocked()));
     } catch (error) {
       if (getToken() !== pending.token || pendingCampaignClearRef.current !== pending) return;
-      setWinReward({ coins: 0, message: `结算失败：${getErrorMessage(error, '请检查网络后重试。')}` });
+      if (!taskOnly) setWinReward({ coins: 0, message: `结算失败：${getErrorMessage(error, '请检查网络后重试。')}` });
       console.error('Failed to settle campaign clear', error);
     } finally {
       campaignRewardBusyRef.current = false;
@@ -1171,6 +1234,7 @@ function App() {
       runId: run.runId, levelIndex, currentDifficulty, currentStar, endLives,
       endSun, wavesCleared: wavesCleared ?? 0,
       token: getToken(),
+      damageReport: getBattleDamageReport(),
     };
     setWinReward({ coins: 0, message: '正在保存通关记录并结算奖励...' });
     void settleCampaignReward();
@@ -1232,13 +1296,14 @@ function App() {
     const token = getToken();
     try {
       if (!endlessRunId) throw new Error('缺少无尽游戏记录');
-      const result = await claimEndlessModeReward(endlessRunId, cleared, localPlaytest);
+      const result = await claimEndlessModeReward(endlessRunId, cleared, localPlaytest, getBattleDamageReport());
       if (!result?.ok) throw new Error('奖励服务暂不可用');
       if (getToken() !== token) return;
       const fullText = result.chestInventoryFull ? '；宝箱库存已满，超出部分未发放' : '';
       setWinReward({
         coins: result.rewardCoins,
         chestTypes: result.chestTypes,
+        experience: result.rewardExperience ?? 0,
         message: `击退 ${result.wavesCleared} 波${fullText}`,
       });
       setEndlessRewardPending(false);
@@ -1262,7 +1327,15 @@ function App() {
     setActiveChallengeRun(null);
     navigateWithTransition('lost');
     if (activeFunMode === 'endless') void settleEndlessReward();
-  }, [activeFunMode, navigateWithTransition, settleEndlessReward]);
+    else if (!localPlaytest && !activeFunMode && levelIndex != null && campaignRunRef.current?.token === getToken()) {
+      const state = useTDStore.getState();
+      if (state.lives === 0 && campaignRunRef.current) {
+        pendingCampaignClearRef.current = { runId: campaignRunRef.current.runId, levelIndex, currentDifficulty, currentStar,
+          endLives: 0, endSun: state.gold, wavesCleared: state.wavesCleared ?? 0, token: getToken(), damageReport: getBattleDamageReport() };
+        void settleCampaignReward();
+      }
+    }
+  }, [activeFunMode, localPlaytest, levelIndex, currentDifficulty, currentStar, navigateWithTransition, settleEndlessReward, settleCampaignReward]);
 
   const handleAuth = useCallback(() => {
     setIsLoading(true);
@@ -1281,12 +1354,7 @@ function App() {
     if (!import.meta.env.DEV) return;
     localPlaytestRef.current = true;
     setLocalPlaytest(true);
-    const items = [...PLANT_TYPES, ...ELEMENT_TYPES.map(element => `element:${element}`)];
-    setHub({
-      coins: 0, diamonds: 0, experience: 0, shards: {}, plantShards: {}, elementShards: {}, chests: [],
-      unlockedItems: items,
-      towerLevels: Object.fromEntries(items.map(item => [item, 10])),
-    });
+    setHub(playtestHub({ plants: 10, elements: 10 }));
     setHubLoadError(null);
     setShowUpdateAnnouncement(false);
     setSubmissionApprovalNotice(null);
@@ -1296,6 +1364,7 @@ function App() {
   };
 
   const exitLocalPlaytest = () => {
+    if (onExitTest) { useTDStore.setState({ running: false }); onExitTest(); return; }
     localPlaytestRef.current = false;
     setLocalPlaytest(false);
     useTDStore.setState({ running: false });
@@ -1345,6 +1414,7 @@ function App() {
             {stage !== 'playing' && stage !== 'tutorial' && (
               <AuthBar
                 onExitPlaytest={localPlaytest ? exitLocalPlaytest : undefined}
+                playtestLevels={playtestLevels}
                 wallet={hub ?? undefined}
                 onShowAbout={() => setShowAbout(true)}
                 onNavigateBook={stage === 'book' || stage === 'ranking' ? undefined : goToBook}
@@ -1526,8 +1596,8 @@ function App() {
               currentStar={currentStar}
               wavesCleared={wavesCleared}
               winReward={winReward}
-              rewardPending={activeFunMode === 'endless' ? endlessRewardPending : campaignRewardPending}
-              rewardBusy={activeFunMode === 'endless' ? endlessRewardBusy : campaignRewardBusy}
+              rewardPending={activeFunMode === 'endless' ? endlessRewardPending : stage === 'won' && campaignRewardPending}
+              rewardBusy={activeFunMode === 'endless' ? endlessRewardBusy : stage === 'won' && campaignRewardBusy}
               onRetryReward={activeFunMode === 'endless' ? settleEndlessReward : settleCampaignReward}
               onChallengeHigherStar={() => {
                 if (levelIndex != null) {
@@ -1620,6 +1690,19 @@ function App() {
           onConfirm={confirmSubmissionApproval}
         />
       )}
+      {submissionApprovalNotice?.type === 'reward_summary' && !showUpdateAnnouncement && stage !== 'auth' && (
+        <div className="modal-backdrop" style={{ zIndex: 1240 }}>
+          <section className="glass-panel modal-panel update-announcement-modal" role="dialog" aria-modal="true" aria-label="奖励通知汇总">
+            <h2>奖励通知</h2>
+            <p>你有 {submissionApprovalNotice.count} 条较早的奖励通知，奖励已发放到账。</p>
+            <p>共 {submissionApprovalNotice.coins} 金币 + {submissionApprovalNotice.experience} 经验。</p>
+            {submissionApprovalError && <p className="update-announcement-error">{submissionApprovalError}</p>}
+            <button className="action-button primary" disabled={confirmingSubmissionApproval} onClick={confirmSubmissionApproval}>
+              {confirmingSubmissionApproval ? '确认中...' : '确定'}
+            </button>
+          </section>
+        </div>
+      )}
     </div>
   );
 }
@@ -1627,12 +1710,23 @@ function App() {
 function RootApp() {
   const readPath = () => typeof window === 'undefined' ? '/' : window.location.pathname.replace(/\/+$/, '') || '/';
   const [pathname, setPathname] = useState(readPath);
+  const [testLevels, setTestLevels] = useState<PlaytestLevels | null>(null);
+  const leaveTest = () => {
+    setTestLevels(null);
+    window.history.pushState({}, '', '/');
+    setPathname('/');
+  };
+  useEffect(() => { if (pathname !== '/test') setTestLevels(null); }, [pathname]);
 
   useEffect(() => {
     const handlePopState = () => setPathname(readPath());
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  if (pathname === '/test') return testLevels
+    ? <App key="test" playtestLevels={testLevels} onExitTest={leaveTest} />
+    : <PlaytestLevelModal onConfirm={setTestLevels} onBack={leaveTest} />;
 
   if (pathname === '/tasks') {
     return (
@@ -1678,7 +1772,7 @@ function RootApp() {
     );
   }
 
-  return <App />;
+  return <App key="account" />;
 }
 
 export default RootApp;

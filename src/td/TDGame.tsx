@@ -7,7 +7,7 @@ import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG, DEFAULT_PLANT_COLOR, DEFAULT_
 import { PlantType, ElementType, type AtRestrictions } from './types';
 import { ELEMENT_SINGLE_USE_COOLDOWN } from './config';
 import { ElementIcon, getMonsterThemeColor, MonsterIcon, PlantIcon, ShovelIcon } from './TowerIcons';
-import { getAtBaseModeType, getAtRestrictions, isPhantomAtMode, isPlantAtPlacementLimit } from './atMode';
+import { getAtBaseModeType, getRestrictions, isPhantomAtMode, isPlantAtPlacementLimit } from './atMode';
 import BossHealthBars from './BossHealthBars';
 import { useGameViewport } from './useGameViewport';
 import { useMobileMapView } from './useMobileMapView';
@@ -55,7 +55,8 @@ function placementTarget(item: PlacementItem, point: Position | null) {
     const config = getPlantRuntimeConfig(item.id, state.labOverrides);
     valid = !!config && state.availablePlants.includes(item.id)
       && !isPlantAtPlacementLimit(state, item.id)
-      && (fromConveyor || (state.gold >= config.cost && (state.plantCooldowns[item.id] ?? 0) <= state.gameTime))
+      && (fromConveyor ? getRestrictions(state)?.plantCooldownSec == null || (state.plantCooldowns[item.id] ?? 0) <= state.gameTime
+        : state.gold >= config.cost && (state.plantCooldowns[item.id] ?? 0) <= state.gameTime)
       && (config.overlayType ? !!target && !state.plantCovers.some(cover => cover.towerId === target.id) : state.canPlaceTower(cell));
   } else {
     const config = ELEMENT_PLANT_CONFIG[item.id];
@@ -64,7 +65,7 @@ function placementTarget(item: PlacementItem, point: Position | null) {
       && (target ? targetConfig?.elementAllowed !== false
         && (!targetConfig?.allowedElementTypes || targetConfig.allowedElementTypes.includes(item.id))
         && (!target.element || target.element.type === item.id)
-        && (target.element?.level ?? 0) < (getAtRestrictions(state.atModeConfig)?.maxLevel ?? Infinity)
+        && (target.element?.level ?? 0) < (getRestrictions(state)?.maxLevel ?? Infinity)
         : (state.elementCooldowns[item.id] ?? 0) <= state.gameTime);
   }
   return { cell, valid };
@@ -148,7 +149,7 @@ export default function TDGame({ onWin, onLose, onExit, onSaveEndless, onExitSav
   const saveDialogRef = useRef<HTMLDialogElement>(null);
   const saveBusyRef = useRef(false);
   const fullscreenDialogRef = useRef<HTMLDialogElement>(null);
-  const restrictions = getAtRestrictions(atModeConfig);
+  const restrictions = getRestrictions(useTDStore.getState());
   const [restrictionsAcknowledged, setRestrictionsAcknowledged] = useState(false);
   const showRestrictions = !!restrictions && !restrictionsAcknowledged;
   const restrictionDialogRef = useRef<HTMLDialogElement>(null);
@@ -180,13 +181,13 @@ export default function TDGame({ onWin, onLose, onExit, onSaveEndless, onExitSav
   const selectedElementCooldown = selectedElement ? ELEMENT_SINGLE_USE_COOLDOWN[selectedElement] : 0;
   const selectedPlantRemaining = selectedPlant ? Math.max(0, (plantCooldowns?.[selectedPlant] ?? 0) - gameTime) : 0;
   const waveNumberDisplay = Math.max(mode === 'endless' ? 1 : 0, waveIndex + (isWaveActive ? 1 : 0));
-  const wonLevel = hasWonLevel({ mode, lives, isWaveActive, waveIndex, waves, gold, atModeConfig });
+  const wonLevel = hasWonLevel({ mode, lives, isWaveActive, waveIndex, waves, gold, atModeConfig, restrictions });
   const sunFailure = wavesFinished && !wonLevel
     ? `通关需要至少 ${restrictions?.minEndSun} 阳光，最后剩余 ${gold} 阳光。`
     : undefined;
   const isFiniteMode = mode === 'campaign' || mode === 'at' || mode === 'lab';
   const atModeVariantLabel = atModeConfig
-    ? `${isPhantomAtMode(atModeConfig) ? '神出鬼没 · ' : ''}${({ normal: '普通', conveyor: '传送带', lastStand: '孤注一掷', flexible: '灵活多变', whackAMole: '打地鼠', restricted: '限制模式' } as const)[atBaseModeType]}`
+    ? `${isPhantomAtMode(atModeConfig) ? '神出鬼没 · ' : ''}${({ normal: '普通', conveyor: '传送带', lastStand: '孤注一掷', flexible: '灵活多变', whackAMole: '打地鼠' } as const)[atBaseModeType]}`
     : null;
   const modeLabel = mode === 'endless'
     ? '无尽模式'
@@ -436,11 +437,16 @@ export default function TDGame({ onWin, onLose, onExit, onSaveEndless, onExitSav
       setShovelActive(false);
       return;
     }
+    const applyingElement = selectedElement || selectedConveyorItem?.kind === 'element';
+    const applyingCover = selectedPlant === 'pumpkinHead'
+      || (selectedConveyorItem?.kind === 'plant' && selectedConveyorItem.id === 'pumpkinHead');
+    if (tower.type === 'sunlightFlower' && !applyingElement && !applyingCover) {
+      e.stopPropagation();
+      manualFireTower(tower.id);
+      return;
+    }
     if (selectedPlant || selectedElement || selectedConveyorItem) return;
     e.stopPropagation();
-    if (tower.type === 'sunlightFlower') {
-      manualFireTower(tower.id);
-    }
   };
 
   const handleEnemyClick = (enemyId: string, event: React.MouseEvent<SVGGElement>) => {

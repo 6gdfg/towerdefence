@@ -1,5 +1,6 @@
 import { getSql, type TransactionSqlClient } from './_db.js';
 import { ENDLESS_CHAMPION_COINS, ENDLESS_CHAMPION_EXPERIENCE } from '../shared/ranking.js';
+import { compactRewardNotifications } from './_notificationRetention.js';
 
 export const CURRENT_ENDLESS_WEEK_SQL = `(date_trunc('week',
   (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai') + INTERVAL '1 day')::date - 1)`;
@@ -33,6 +34,7 @@ export function endlessRankingSettlementQueries(tx: TransactionSqlClient) {
       UPDATE endless_ranking_state state SET week_start=current_week.week_start
       FROM current_week WHERE state.singleton=TRUE AND state.week_start < current_week.week_start
       RETURNING state.week_start`, [ENDLESS_CHAMPION_COINS, ENDLESS_CHAMPION_EXPERIENCE]),
+    compactRewardNotifications(tx),
   ];
 }
 

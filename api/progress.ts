@@ -4,13 +4,14 @@ import { CHEST_REWARD_CONFIG, MAX_CHEST_INVENTORY, getEndlessModeReward } from '
 import { createId, ensurePlayer, ensureTables, getSql } from './_db.js';
 import { getAuthPlayerId } from './_auth.js';
 import { getErrorMessage } from './_errors.js';
-import { recordPlayerTaskEvent } from './tasks.js';
+import { parseBattleDamageReport, recordBattleTaskDamage, recordPlayerTaskEvent } from './tasks.js';
 import { getEndlessModeMinimumDurationSeconds } from '../shared/endless.js';
 import { endlessRankingSettlementQueries, settleEndlessRanking } from './_endlessRanking.js';
 import { settleCampaignClear } from './_campaignSettlement.js';
 import { startCampaignRun, validateCampaignClear } from './_campaignRuns.js';
 import { isEndlessSnapshot } from '../shared/endlessSave.js';
 import { MAPS, SPIRAL_MAP_ID } from '../src/td/maps.js';
+import { compactRewardNotifications } from './_notificationRetention.js';
 
 function randInt(min: number, max: number) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -40,6 +41,7 @@ type NotificationRow = { notification_id: string; notification_type: string; pay
 type EndlessClaimRow = {
   waves_cleared: number | string;
   reward_coins: number | string;
+  reward_experience?: number | string;
   chest_types: unknown;
   chest_inventory_full: boolean | string | number;
   claim_status: string;
@@ -51,6 +53,7 @@ function endlessRewardResponse(row: EndlessClaimRow) {
     ok: true,
     wavesCleared: Number(row.waves_cleared),
     rewardCoins: Number(row.reward_coins),
+    rewardExperience: Number(row.reward_experience ?? 0),
     chestTypes: Array.isArray(row.chest_types) ? row.chest_types as string[] : [],
     chestInventoryFull: readDbBoolean(row.chest_inventory_full),
   };
@@ -157,6 +160,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (action === 'getNextNotification') {
         await settleEndlessRanking();
+        await sql.transaction(tx => [
+          tx`SELECT player_id FROM player_wallet WHERE player_id=${pid} FOR UPDATE`,
+          compactRewardNotifications(tx, pid),
+        ]);
         const rows = await sql`
           SELECT notification_id, notification_type, payload
           FROM player_notifications
@@ -193,9 +200,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const started = await sql`INSERT INTO endless_mode_claims (player_id, run_id)
           VALUES (${pid}, ${runId})
           ON CONFLICT (player_id) DO UPDATE SET run_id=excluded.run_id,
-            claim_status='active', started_at=NOW(), waves_cleared=0, reward_coins=0,
+            claim_status='active', started_at=NOW(), waves_cleared=0, reward_coins=0, reward_experience=0,
             chest_types='[]'::jsonb, chest_inventory_full=FALSE, save_data=NULL,
-            saved_at=NULL, save_revision=0, ended_at=NULL
+            saved_at=NULL, save_revision=0, ended_at=NULL, task_report=NULL, task_recorded=FALSE
           WHERE endless_mode_claims.save_data IS NULL OR
             (endless_mode_claims.run_id=${replaceRunId}::text AND endless_mode_claims.save_revision=${replaceRevision}::integer)
           RETURNING run_id`;
@@ -267,12 +274,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(400).json({ error: 'invalid wavesCleared' });
         }
 
-        const existingRows = await sql`SELECT waves_cleared, reward_coins, chest_types, chest_inventory_full, claim_status,
+        const existingRows = await sql`SELECT waves_cleared, reward_coins, reward_experience, chest_types, chest_inventory_full, claim_status,
             EXTRACT(EPOCH FROM (NOW() - started_at)) AS elapsed_seconds
           FROM endless_mode_claims WHERE player_id=${pid} AND run_id=${runId}`;
         const existing = existingRows[0] as EndlessClaimRow | undefined;
         if (!existing) return res.status(409).json({ error: '无尽记录已失效，请勿同时开启多局无尽游戏' });
         if (existing.claim_status === 'complete') {
+          await recordBattleTaskDamage(pid, runId, 'endless');
           return res.json({ ...endlessRewardResponse(existing), alreadyClaimed: true });
         }
         if (getEndlessModeMinimumDurationSeconds(parsedWaves) > Number(existing.elapsed_seconds) + 1) {
@@ -280,6 +288,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         const reward = getEndlessModeReward(parsedWaves);
+        const damageReport = parseBattleDamageReport(req.body?.damageReport);
+        if (damageReport) await sql`UPDATE endless_mode_claims SET task_report=${JSON.stringify(damageReport)}::jsonb
+          WHERE player_id=${pid} AND run_id=${runId} AND task_report IS NULL AND claim_status='active'
+            AND ${damageReport.gameTime} <= EXTRACT(EPOCH FROM (NOW()-started_at))+5`;
         // End the battle before crediting rewards; even a failed credit cannot revive an old save.
         await sql`UPDATE endless_mode_claims SET save_data=NULL, saved_at=NULL, ended_at=COALESCE(ended_at,NOW())
           WHERE player_id=${pid} AND run_id=${runId} AND claim_status='active'`;
@@ -302,12 +314,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               FROM offers WHERE ordinality <= (SELECT slots FROM capacity)
             ), finished AS (
               UPDATE endless_mode_claims SET claim_status='complete', waves_cleared=${reward.wavesCleared},
-                reward_coins=${reward.coins}, chest_types=allocated.chest_types,
+                reward_coins=${reward.coins}, reward_experience=${reward.experience}, chest_types=allocated.chest_types,
                 chest_inventory_full=(${reward.chestTypes.length} > (SELECT slots FROM capacity))
               FROM allocated WHERE player_id=${pid} AND run_id=${runId} AND claim_status='active'
               RETURNING endless_mode_claims.*
             ), credited AS (
-              UPDATE player_wallet SET coins=coins+finished.reward_coins, updated_at=NOW()
+              UPDATE player_wallet SET coins=coins+finished.reward_coins, experience=experience+finished.reward_experience, updated_at=NOW()
               FROM finished WHERE player_wallet.player_id=finished.player_id RETURNING player_wallet.player_id
             ), awarded AS (
               INSERT INTO chests (chest_id, player_id, status, duration_seconds, chest_type, coin_reward)
@@ -322,23 +334,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 WHERE endless_weekly_records.best_waves < EXCLUDED.best_waves
               RETURNING player_id
             )
-            SELECT waves_cleared, reward_coins, chest_types, chest_inventory_full, claim_status FROM finished
+            SELECT waves_cleared, reward_coins, reward_experience, chest_types, chest_inventory_full, claim_status FROM finished
             UNION ALL
-            SELECT waves_cleared, reward_coins, chest_types, chest_inventory_full, claim_status
+            SELECT waves_cleared, reward_coins, reward_experience, chest_types, chest_inventory_full, claim_status
               FROM endless_mode_claims WHERE player_id=${pid} AND run_id=${runId} AND claim_status='complete'
               AND NOT EXISTS (SELECT 1 FROM finished)`,
         ]) as unknown[];
         const settled = (results[results.length - 1] as EndlessClaimRow[])[0];
         if (!settled) return res.status(409).json({ error: '无尽记录已失效，请勿同时开启多局无尽游戏' });
+        await recordBattleTaskDamage(pid, runId, 'endless');
         return res.json(endlessRewardResponse(settled));
       }
 
       if (action === 'setStar') {
         const validated = await validateCampaignClear(pid, req.body ?? {});
         if ('error' in validated) return res.status(validated.status).json({ error: validated.error });
-        if ('cached' in validated) return res.json(validated.cached);
+        if ('cached' in validated) {
+          await recordBattleTaskDamage(pid, req.body.runId, 'campaign');
+          return res.json(validated.cached);
+        }
+        const damageReport = parseBattleDamageReport(req.body?.damageReport);
+        if (damageReport) await sql`UPDATE campaign_runs SET task_report=${JSON.stringify({ ...damageReport, victory: true })}::jsonb
+          WHERE player_id=${pid} AND run_id=${req.body.runId} AND completed=FALSE AND task_report IS NULL
+            AND ${damageReport.gameTime} <= EXTRACT(EPOCH FROM (NOW()-started_at))+5`;
         const settled = await settleCampaignClear(validated.request);
-        if (!settled.duplicate) {
+        const damageRecorded = await recordBattleTaskDamage(pid, req.body.runId, 'campaign');
+        if (!settled.duplicate && !damageRecorded) {
           try {
             await recordPlayerTaskEvent(pid, 'levelClear');
           } catch (taskError) {
@@ -346,6 +367,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
         }
         return res.json(settled.response);
+      }
+
+      if (action === 'finishCampaignRun') {
+        const runId = req.body?.runId;
+        const report = parseBattleDamageReport(req.body?.damageReport);
+        if (typeof runId !== 'string' || !/^campaign_[0-9a-f-]{36}$/i.test(runId) || !report || req.body.endLives !== 0) {
+          return res.status(400).json({ error: '对局统计无效。' });
+        }
+        const finished = await sql`UPDATE campaign_runs SET completed=TRUE,
+            task_report=COALESCE(task_report,${JSON.stringify({ ...report, victory: false })}::jsonb)
+          WHERE player_id=${pid} AND run_id=${runId} AND task_recorded=FALSE
+            AND ${report.gameTime} <= EXTRACT(EPOCH FROM (NOW()-started_at))+5
+            AND started_at >= NOW()-INTERVAL '72 hours'
+          RETURNING player_id`;
+        if (!finished.length) {
+          const rows = await sql`SELECT player_id FROM campaign_runs WHERE player_id=${pid} AND run_id=${runId} AND task_recorded=TRUE`;
+          if (!rows.length) return res.status(409).json({ error: '对局已失效。' });
+        }
+        await recordBattleTaskDamage(pid, runId, 'campaign');
+        return res.json({ ok: true });
       }
 
       if (action === 'startCampaignRun') {

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { getLevelSpecForDifficulty, LEVELS } from '../src/td/levels';
 import { PLANT_TYPES, ELEMENT_TYPES } from '../src/td/appConfig';
 import { getIntroMonsters } from '../src/td/introLayout';
-import type { AtRestrictions } from '../src/td/types';
+import type { AtModeConfig, AtRestrictions } from '../src/td/types';
 
 const modulePath = process.env.TD_TEST_PLAYWRIGHT;
 const baseUrl = process.env.TD_TEST_URL ?? 'http://localhost:5176';
@@ -23,7 +23,7 @@ before(async () => {
 });
 after(async () => { await browser?.close(); });
 
-async function openApp(width = 1440, height = 900, phone = false, reducedMotion = false, fontGate?: Promise<void>, progressOverrides: Record<string, unknown> = {}, selectLevels = true, restrictionFixture?: AtRestrictions) {
+async function openApp(width = 1440, height = 900, phone = false, reducedMotion = false, fontGate?: Promise<void>, progressOverrides: Record<string, unknown> = {}, selectLevels = true, restrictionFixture?: AtRestrictions, restrictionDifficulty = 'AT', fixtureMode: AtModeConfig = { type: 'normal' }) {
   const context = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone,
     reducedMotion: reducedMotion ? 'reduce' : 'no-preference',
     ...(phone ? { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148' } : {}) });
@@ -45,8 +45,8 @@ async function openApp(width = 1440, height = 900, phone = false, reducedMotion 
   if (restrictionFixture) {
     await page.route('**/src/td/balanceDraft.generated.ts*', async (route: any) => {
       const response = await route.fetch();
-      const config = JSON.stringify({ type: 'restricted', restrictions: restrictionFixture });
-      await route.fulfill({ response, body: `${await response.text()}\nBALANCE_LAB_LEVEL_DRAFTS.find(draft => draft.sourceLevelId === 'L13' && draft.difficulty === 'AT').atModeConfig = ${config};` });
+      const config = JSON.stringify({ restrictions: restrictionFixture, atModeConfig: restrictionDifficulty === 'AT' ? fixtureMode : null });
+      await route.fulfill({ response, body: `${await response.text()}\nObject.assign(BALANCE_LAB_LEVEL_DRAFTS.find(draft => draft.sourceLevelId === 'L13' && draft.difficulty === '${restrictionDifficulty}'), ${config});` });
     });
   }
   const progress = {
@@ -64,6 +64,7 @@ async function openApp(width = 1440, height = 900, phone = false, reducedMotion 
     if (action) actions.push(action);
     const body = pathname === '/api/announcement' ? { seen: true }
       : action?.action === 'getNextNotification' ? { notification: null }
+      : action?.action === 'getEndlessSave' ? { ok: true, save: null }
       : action?.action === 'startCampaignRun' ? { ok: true, runId: `campaign_${String(actions.filter(action=>action.action==='startCampaignRun').length).padStart(8,'0')}-0000-4000-8000-000000000000` }
       : action?.action === 'setStar' ? { ok: true, star: action.star, rewardCoins: 0, newRecord: false }
       : progress;
@@ -192,6 +193,45 @@ test('campaign failure retries the issued run and retains both full-health chall
   } finally { await context.close(); }
 });
 
+for (const status of [200, 503]) test(`campaign damage statistics stay silent during and after a ${status} response`, options, async () => {
+  const { context, page, errors, actions } = await openApp(1024, 768, false, true);
+  let release: () => void = () => {};
+  let completed: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const responseSent = new Promise<void>(resolve => { completed = resolve; });
+  const reports: any[] = [];
+  await page.route('**/api/progress', async (route: any) => {
+    const request = route.request();
+    if (request.method() !== 'POST' || request.postDataJSON().action !== 'finishCampaignRun') return route.fallback();
+    reports.push(request.postDataJSON());
+    await gate;
+    await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200
+      ? { ok: true } : { error: 'temporary damage statistics failure' }) });
+    completed();
+  });
+  try {
+    const card = levelCard(page, '2-7');
+    await card.locator('.diff-ez').click();
+    await card.getByRole('button', { name: 'START EZ', exact: true }).click();
+    await waitForPlay(page);
+    await page.evaluate(() => (window as any).__introAppStore.setState({ lives: 0, running: false, plantDamage: { bottleGrass: 1234.5 } }));
+    await page.getByText('挑战失败', { exact: true }).waitFor();
+    assert.doesNotMatch(await page.locator('.modal-panel').textContent(), /伤害统计|已保存|正在保存|结算失败/);
+    assert.equal(await page.getByRole('button', { name: /重试结算|结算中/ }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '返回关卡', exact: true }).isEnabled(), true);
+    release();
+    await responseSent;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(reports.length, 1);
+    assert.deepEqual(reports[0].damageReport.plantDamage, { bottleGrass: 1234.5 });
+    assert.equal(reports[0].endLives, 0);
+    assert.equal(actions.filter(action => action.action === 'setStar').length, 0);
+    assert.doesNotMatch(await page.locator('.modal-panel').textContent(), /伤害统计|已保存|正在保存|结算失败/);
+    assert.equal(await page.getByRole('button', { name: /重试结算|结算中/ }).count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { release(); await context.close(); }
+});
+
 test('endless settlement failure offers a retry and preserves the finished run and waves', options, async () => {
   const { context, page, errors } = await openApp(1024, 768, false, true, undefined, {}, false);
   const claims: any[] = [];
@@ -205,7 +245,7 @@ test('endless settlement failure offers a retry and preserves the finished run a
     claims.push(body);
     await route.fulfill({ status: claims.length === 1 ? 503 : 200, contentType: 'application/json', body: JSON.stringify(claims.length === 1
       ? { error: 'temporary endless failure' }
-      : { ok: true, wavesCleared: 20, rewardCoins: 1000, chestTypes: ['common'] }) });
+      : { ok: true, wavesCleared: 20, rewardCoins: 2000, rewardExperience: 20, chestTypes: ['common'] }) });
   });
   try {
     await page.getByRole('button', { name: '趣味模式', exact: true }).click();
@@ -216,7 +256,8 @@ test('endless settlement failure offers a retry and preserves the finished run a
     await page.getByText(/结算失败：temporary endless failure/).waitFor();
     assert.ok(await page.evaluate(() => localStorage.getItem('td_endless_pending:intro-test-player')));
     await page.getByRole('button', { name: '重试结算', exact: true }).click();
-    await page.getByText('+1000', { exact: true }).waitFor();
+    await page.getByText('+2000', { exact: true }).waitFor();
+    await page.locator('.reward-panel').getByText('+20', { exact: true }).waitFor();
     assert.equal(claims.length, 2);
     assert.deepEqual(claims[0], claims[1]);
     assert.equal(claims[0].runId, runId);
@@ -251,18 +292,19 @@ test('AT17 conveyor derives missing plant/element levels from rating and keeps u
   } finally { await context.close(); }
 });
 
-test('restricted AT picks from the fixed cards before the intro, pauses for rules and rejects a low final sun balance', options, async () => {
-  const { context, page, actions, errors } = await openApp(1440, 900, false, true, undefined, {
+for (const difficulty of ['EZ', 'HD', 'IN', 'AT']) test(`independent ${difficulty} restrictions pick cards before the intro, pause for rules and reject low final sun`, options, async () => {
+  const phone = difficulty === 'HD';
+  const { context, page, actions, errors } = await openApp(phone ? 844 : 1440, phone ? 390 : 900, phone, true, undefined, {
     unlockedItems: ['sunflower', 'bottleGrass', 'hotPepper'], towerLevels: { bottleGrass: 17, cactus: 99 },
   }, true, {
     fixedCards: { plants: ['sunflower', 'bottleGrass', 'cactus'], elements: ['ice'] },
     bannedPlants: ['sunflower'], bannedElements: ['ice'], maxLevel: 3, maxPlantCards: 1,
     maxElementCards: 0, maxTotalPlants: 3, minEndSun: 600, plantCooldownSec: 5,
-  });
+  }, difficulty);
   try {
     const card = levelCard(page, '2-5');
-    await card.locator('.diff-at').click();
-    await card.getByRole('button', { name: 'START AT', exact: true }).click();
+    await card.locator(`.diff-${difficulty.toLowerCase()}`).click();
+    await card.getByRole('button', { name: `START ${difficulty}`, exact: true }).click();
     const picker = page.locator('.card-select-page');
     await picker.waitFor();
     assert.equal(await picker.getByRole('button', { name: /向日葵/ }).count(), 0);
@@ -283,6 +325,7 @@ test('restricted AT picks from the fixed cards before the intro, pauses for rule
     assert.deepEqual([state.running, state.gameTime, state.availablePlants, state.availableElements], [false, 0, ['cactus'], []]);
     assert.equal(state.towerLevelMap.bottleGrass, 3);
     assert.equal(state.towerLevelMap.cactus, 1);
+    await page.screenshot({ path: `${screenshots}/restrictions-${difficulty}.png` });
     assert.deepEqual(actions.find(action => action.action === 'startCampaignRun').cards, { plants: ['cactus'], elements: [] });
     await dialog.getByRole('button', { name: '确认规则' }).click();
     await page.waitForFunction(() => (window as any).__introAppStore.getState().gameTime > 0);
@@ -301,8 +344,8 @@ test('the lab adds and edits one restriction at a time and exports the fixed car
   try {
     await page.getByRole('button', { name: '趣味模式', exact: true }).click();
     await page.getByRole('button', { name: '打开实验室', exact: true }).click();
-    await page.getByRole('button', { name: /^AT\b/ }).click();
-    await page.getByRole('button', { name: '限制模式', exact: true }).click();
+    await page.getByRole('button', { name: /^EZ\b/ }).click();
+    await page.getByRole('checkbox', { name: '启用限制', exact: true }).check();
     const editor = page.locator('.lab-restrictions');
     const add = editor.getByRole('combobox', { name: '添加限制条件' });
     assert.equal(await editor.getByRole('checkbox').count(), 0);
@@ -318,12 +361,59 @@ test('the lab adds and edits one restriction at a time and exports the fixed car
     await page.getByRole('button', { name: '导出配置', exact: true }).click();
     const source = await page.locator('.lab-export-textarea').inputValue();
     const draft = JSON.parse(source.slice(source.indexOf('= ') + 2).trim().replace(/;$/, ''));
-    assert.deepEqual(draft.atModeConfig.restrictions, {
+    assert.equal(draft.difficulty, 'EZ');
+    assert.equal(draft.atModeConfig, undefined);
+    assert.deepEqual(draft.restrictions, {
       maxLevel: 8, fixedCards: { plants: ['cactus'], elements: ['fire'] }, maxPerPlant: { cactus: 2 },
     });
+    await page.locator('.lab-restrictions').screenshot({ path: `${screenshots}/lab-restrictions.png` });
     await editor.getByRole('button', { name: '移除单种植物数量上限' }).click();
     await editor.getByRole('button', { name: '指定携带的植物和元素', exact: true }).click();
     assert.equal(await editor.getByRole('checkbox', { name: '仙人掌', exact: true }).isChecked(), true);
+    await page.reload();
+    await page.getByRole('button', { name: '趣味模式', exact: true }).click();
+    await page.getByRole('button', { name: '打开实验室', exact: true }).click();
+    assert.equal(await page.getByRole('checkbox', { name: '启用限制', exact: true }).isChecked(), true);
+    await page.getByRole('button', { name: '导出配置', exact: true }).click();
+    const restored = await page.locator('.lab-export-textarea').inputValue();
+    assert.match(restored, /"maxLevel": 8/);
+    await page.getByRole('checkbox', { name: '启用限制', exact: true }).uncheck();
+    assert.doesNotMatch(await page.locator('.lab-export-textarea').inputValue(), /"restrictions"/);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test('the lab migrates legacy restricted drafts and keeps independent rules when switching AT modes', options, async () => {
+  const { context, page, errors } = await openApp(1024, 768, false, true, undefined, {}, false);
+  try {
+    await page.getByRole('button', { name: '趣味模式', exact: true }).click();
+    await page.getByRole('button', { name: '打开实验室', exact: true }).click();
+    await page.waitForFunction(() => localStorage.getItem('td-balance-lab-config-v2') != null);
+    await page.evaluate(() => {
+      const key = 'td-balance-lab-config-v2';
+      const config = JSON.parse(localStorage.getItem(key)!);
+      config.targetDifficulty = 'AT';
+      config.difficultyRatings.AT = 15.0;
+      config.ratingInput = '15.0';
+      config.atModeConfig = { type: 'restricted', restrictions: { maxLevel: 3, minEndSun: 600 } };
+      delete config.restrictions;
+      localStorage.setItem(key, JSON.stringify(config));
+    });
+    await page.reload();
+    await page.getByRole('button', { name: '趣味模式', exact: true }).click();
+    await page.getByRole('button', { name: '打开实验室', exact: true }).click();
+    assert.equal(await page.getByRole('checkbox', { name: '启用限制', exact: true }).isChecked(), true);
+    assert.equal(await page.getByRole('button', { name: '限制模式', exact: true }).count(), 0);
+    for (const [name, type] of [['普通', 'normal'], ['传送带', 'conveyor'], ['孤注一掷', 'lastStand'],
+      ['灵活多变', 'flexible'], ['打地鼠', 'whackAMole'], ['神出鬼没', 'phantom']]) {
+      await page.getByRole('button', { name, exact: true }).click();
+      if (await page.locator('.lab-export-textarea').count() === 0) await page.getByRole('button', { name: '导出配置', exact: true }).click();
+      const source = await page.locator('.lab-export-textarea').inputValue();
+      const draft = JSON.parse(source.slice(source.indexOf('= ') + 2).trim().replace(/;$/, ''));
+      assert.equal(draft.atModeConfig.type, type);
+      assert.equal(draft.atModeConfig.restrictions, undefined);
+      assert.deepEqual(draft.restrictions, { maxLevel: 3, minEndSun: 600 });
+    }
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

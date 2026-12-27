@@ -182,6 +182,20 @@ async function harvestPlots(playerId: string, plotIndex: number | null) {
         SELECT value->>'chestId',$1::text,'locked',(value->>'seconds')::integer,value->>'chestType',(value->>'coins')::bigint
         FROM offers JOIN consumed ON consumed.plot_index=(value->>'index')::integer WHERE value->>'seedType'='chest'
         RETURNING chest_id
+      ), harvest_task AS (
+        INSERT INTO player_task_progress(player_id,progress)
+        SELECT $1::text,jsonb_build_object('dailyKey',(NOW() AT TIME ZONE 'Asia/Shanghai')::date::text,
+          'gardenHarvest',jsonb_build_object('count',LEAST(3,(SELECT COUNT(*) FROM consumed)), 'claimed',FALSE))
+        WHERE EXISTS (SELECT 1 FROM consumed)
+        ON CONFLICT(player_id) DO UPDATE SET progress=(CASE
+          WHEN player_task_progress.progress->>'dailyKey'=EXCLUDED.progress->>'dailyKey' THEN player_task_progress.progress
+          ELSE (player_task_progress.progress-ARRAY['signIn','levelClear','chestOpen','gardenHarvest']::text[]) || jsonb_build_object('dailyKey',EXCLUDED.progress->>'dailyKey') END)
+          || jsonb_build_object('gardenHarvest',jsonb_build_object(
+            'count',LEAST(3,(EXCLUDED.progress->'gardenHarvest'->>'count')::integer + CASE
+              WHEN player_task_progress.progress->>'dailyKey'=EXCLUDED.progress->>'dailyKey' THEN COALESCE((player_task_progress.progress->'gardenHarvest'->>'count')::integer,0) ELSE 0 END),
+            'claimed',CASE WHEN player_task_progress.progress->>'dailyKey'=EXCLUDED.progress->>'dailyKey'
+              THEN COALESCE((player_task_progress.progress->'gardenHarvest'->>'claimed')::boolean,FALSE) ELSE FALSE END)),updated_at=NOW()
+        RETURNING player_id
       ) SELECT plot_index FROM consumed`,
     [playerId, JSON.stringify(rewards), selected.length, selectedChests.length, MAX_CHEST_INVENTORY]),
   ]) as unknown[][];

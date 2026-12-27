@@ -394,4 +394,29 @@ export const DATABASE_MIGRATIONS: DatabaseMigration[] = [
         ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ`,
     ],
   },
+  {
+    id: '025_battle_task_damage',
+    description: 'Keep one bounded damage report per active battle for idempotent weekly tasks',
+    statements: [
+      `ALTER TABLE campaign_runs ADD COLUMN IF NOT EXISTS task_report JSONB,
+        ADD COLUMN IF NOT EXISTS task_recorded BOOLEAN NOT NULL DEFAULT FALSE`,
+      `ALTER TABLE endless_mode_claims ADD COLUMN IF NOT EXISTS task_report JSONB,
+        ADD COLUMN IF NOT EXISTS task_recorded BOOLEAN NOT NULL DEFAULT FALSE`,
+    ],
+  },
+  {
+    id: '026_compact_submission_allowances',
+    description: 'Keep only the latest daily submission allowance per player',
+    statements: [
+      `DELETE FROM player_daily_level_submission_limits older USING player_daily_level_submission_limits newer
+        WHERE older.player_id=newer.player_id AND older.submission_day < newer.submission_day`,
+      `ALTER TABLE player_daily_level_submission_limits DROP CONSTRAINT player_daily_level_submission_limits_pkey,
+        ADD PRIMARY KEY(player_id)`,
+    ],
+  },
+  {
+    id: '027_endless_experience',
+    description: 'Remember endless experience rewards for idempotent settlement',
+    statements: [`ALTER TABLE endless_mode_claims ADD COLUMN IF NOT EXISTS reward_experience BIGINT NOT NULL DEFAULT 0`],
+  },
 ];

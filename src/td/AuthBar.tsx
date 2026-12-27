@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { fetchCloudProgress, getToken, getUsername, loginUser, registerUser } from './authProgress';
 import type { HubData } from './appTypes';
 import { getErrorMessage } from './errors';
+import type { PlaytestLevels } from './PlaytestLevelModal';
 
 type AuthBarProps = {
   onAuthed?: () => void;
@@ -14,6 +15,7 @@ type AuthBarProps = {
   onNavigateGarden?: () => void;
   wallet?: Pick<HubData, 'coins' | 'diamonds' | 'experience'>;
   onExitPlaytest?: () => void;
+  playtestLevels?: PlaytestLevels;
 };
 
 type QuickWallet = {
@@ -34,12 +36,13 @@ export default function AuthBar({
   onNavigateGarden,
   wallet,
   onExitPlaytest,
+  playtestLevels,
 }: AuthBarProps) {
   const [username, setUsername] = useState(() => getUsername() || '');
   const [password, setPassword] = useState('');
   const [me, setMe] = useState<QuickWallet>({ username: getUsername(), coins: null, diamonds: null, experience: null });
   const authed = Boolean(getToken());
-  const localPlaytest = import.meta.env.DEV && Boolean(onExitPlaytest);
+  const localPlaytest = Boolean(playtestLevels) || (import.meta.env.DEV && Boolean(onExitPlaytest));
 
   async function refresh() {
     try {
@@ -100,7 +103,7 @@ export default function AuthBar({
       <div className="nav-inner">
         {localPlaytest ? (
           <div className="nav-meta">
-            <span>本地试玩 · Lv.10</span>
+            <span>{playtestLevels ? `植物 Lv.${playtestLevels.plants} · 元素 Lv.${playtestLevels.elements}` : '本地试玩 · Lv.10'}</span>
             {onNavigateBook && <button onClick={onNavigateBook} className="action-button">图鉴</button>}
             <button onClick={onExitPlaytest} className="action-button">退出试玩</button>
           </div>

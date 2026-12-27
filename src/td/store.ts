@@ -6,9 +6,10 @@ import { MONSTER_BASE_STATS, DIFFICULTY_CONFIG } from './levels';
 import { BASE_PLANTS_CONFIG, ELEMENT_PLANT_CONFIG, DEFAULT_PLANT_COLOR, DEFAULT_BULLET_COLOR, SUNFLOWER_ELEMENT_BLOCKLIST, computePlantStats, getPlantRuntimeConfig, type BasePlantConfig } from './plants';
 import { ELEMENT_SINGLE_USE_COOLDOWN } from './config';
 import { normalizeMapPaths } from './mapPath';
-import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, getAtBaseModeType, getAtRestrictions, getRestrictedCardLevels, getRestrictedCardPool, isPhantomAtMode, isPlantAtPlacementLimit } from './atMode';
+import { DEFAULT_WHACK_A_MOLE_HAMMER_DAMAGE, getAtBaseModeType, getRestrictions, getRestrictedCardLevels, getRestrictedCardPool, isPhantomAtMode, isPlantAtPlacementLimit } from './atMode';
 import { MAPS, getPlantGrid, isPositionCoveredByRoad, type MapSpec } from './maps';
 import { ENDLESS_MODE_WAVE_GAP } from '../../shared/endless';
+import { addPlantDamage, getTaskWeekKey, type PlantDamageTotals } from '../../shared/taskDamage';
 
 const IGNITER_DEATH_RADIUS = 2.8;
 const IGNITER_DEATH_SPEED_MULTIPLIER = 1.6;
@@ -496,6 +497,7 @@ function cleanseNegativeStatuses(enemy: Enemy) {
   enemy.freezeUntil = undefined;
   enemy.armorBreakUntil = undefined;
   enemy.burnDamagePerSec = undefined;
+  enemy.burnSourcePlant = undefined;
   enemy.burnUntil = undefined;
   enemy.burnAccumulator = undefined;
 }
@@ -532,7 +534,7 @@ function applyDamageWithArmor(
   damage: number,
   gameTime: number,
   modifiers?: { armorMultiplier?: number; healthMultiplier?: number; sourcePlant?: PlantType;
-    projectileDamage?: boolean; armorPenetrationThreshold?: number; unarmoredMultiplier?: number },
+    projectileDamage?: boolean; armorPenetrationThreshold?: number; unarmoredMultiplier?: number; damageTotals?: PlantDamageTotals },
 ) {
   let amount = Math.max(0, damage);
   if (enemy.shape === 'tank' && modifiers?.sourcePlant === 'electricFlower') amount *= 0.25;
@@ -568,7 +570,9 @@ function applyDamageWithArmor(
   const afterBody = Math.max(0, enemy.hp);
   const afterArmor = Math.max(0, enemy.armorHp ?? 0);
   triggerAngryWriterArmorBreak(enemy, beforeArmor, afterArmor, gameTime);
-  return beforeBody + beforeArmor - afterBody - afterArmor;
+  const inflicted = beforeBody + beforeArmor - afterBody - afterArmor;
+  if (modifiers?.damageTotals) addPlantDamage(modifiers.damageTotals, modifiers.sourcePlant, inflicted);
+  return inflicted;
 }
 
 function lerp(a: Position, b: Position, t: number): Position {
@@ -938,8 +942,8 @@ export function hasFinishedWaves(state: Pick<TDState, 'mode' | 'lives' | 'isWave
   return state.mode !== 'endless' && state.lives > 0 && !state.isWaveActive && state.waveIndex >= state.waves.length;
 }
 
-export function hasWonLevel(state: Parameters<typeof hasFinishedWaves>[0] & Partial<Pick<TDState, 'gold' | 'atModeConfig'>>) {
-  return hasFinishedWaves(state) && (state.gold ?? 0) >= (getAtRestrictions(state.atModeConfig)?.minEndSun ?? 0);
+export function hasWonLevel(state: Parameters<typeof hasFinishedWaves>[0] & Partial<Pick<TDState, 'gold' | 'atModeConfig' | 'restrictions'>>) {
+  return hasFinishedWaves(state) && (state.gold ?? 0) >= (getRestrictions(state)?.minEndSun ?? 0);
 }
 
 function countComboKill(enemy: Enemy): number {
@@ -979,6 +983,7 @@ export interface TDStore extends TDState {
       endlessWaveFactory?: (waveNumber: number) => WaveDef;
       labOverrides?: LabOverrides | null;
       atModeConfig?: AtModeConfig | null;
+      restrictions?: TDState['restrictions'];
       specialEnemyConfig?: SpecialEnemyConfig | null;
       maxLives?: number;
       disableKillRewards?: boolean;
@@ -993,6 +998,8 @@ const INITIAL_TD_STATE: TDState = {
   running: true,
   gameTime: 0,
   combo: 0,
+  plantDamage: {},
+  damageWeekKey: getTaskWeekKey(),
   gold: 100,
   lives: 20,
   maxLives: 20,
@@ -1018,6 +1025,7 @@ const INITIAL_TD_STATE: TDState = {
   availablePlants: ['sunflower', 'bottleGrass'] as PlantType[],
   availableElements: [] as ElementType[],
   atModeConfig: null,
+  restrictions: undefined,
   specialEnemyConfig: null,
   conveyorQueue: [],
   nextConveyorItemAt: null,
@@ -1137,12 +1145,12 @@ export const useTDStore = create<TDStore>((set, get) => ({
     const paths = normalizeMapPaths(map.path);
     const activeMap = MAPS.find(candidate => candidate.path === map.path);
     const atModeConfig = opts?.atModeConfig ?? null;
-    const restrictions = getAtRestrictions(atModeConfig);
+    const restrictions = getRestrictions({ restrictions: opts?.restrictions, atModeConfig });
     const owned = {
       plants: opts?.allowedPlants ?? INITIAL_TD_STATE.availablePlants,
       elements: opts?.allowedElements ?? INITIAL_TD_STATE.availableElements,
     };
-    const pool = getRestrictedCardPool(restrictions, owned, opts?.disableElements);
+    const pool = getRestrictedCardPool(restrictions, owned, opts?.disableElements, atModeConfig);
     const selectedCards = restrictions?.maxPlantCards != null || restrictions?.maxElementCards != null
       ? opts?.selectedCards : undefined;
     const plants = selectedCards ? selectedCards.plants.filter(plant => pool.plants.includes(plant)) : pool.plants;
@@ -1153,6 +1161,8 @@ export const useTDStore = create<TDStore>((set, get) => ({
       running: true,
       gameTime: 0,
       combo: 0,
+      plantDamage: {},
+      damageWeekKey: getTaskWeekKey(),
       gold: level.startGold,
       lives: level.lives,
       maxLives: Math.max(level.lives, opts?.maxLives ?? level.lives),
@@ -1176,6 +1186,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       availablePlants: plants.slice(0, restrictions?.maxPlantCards),
       availableElements: elements.slice(0, restrictions?.maxElementCards),
       atModeConfig,
+      restrictions,
       specialEnemyConfig: opts?.specialEnemyConfig ?? null,
       conveyorQueue: [],
       nextConveyorItemAt: getAtBaseModeType(atModeConfig) === 'conveyor' ? conveyorInterval : null,
@@ -1210,7 +1221,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
     if (state.gold < cost) return;
     const cooldownReadyAt = state.plantCooldowns[type] ?? 0;
     if (cooldownReadyAt > state.gameTime) return;
-    const placementCooldown = getAtRestrictions(state.atModeConfig)?.plantCooldownSec ?? base.placementCooldown ?? 0;
+    const placementCooldown = getRestrictions(state)?.plantCooldownSec ?? base.placementCooldown ?? 0;
     const nextPlantCooldowns = placementCooldown > 0
       ? { ...state.plantCooldowns, [type]: state.gameTime + placementCooldown }
       : state.plantCooldowns;
@@ -1253,7 +1264,10 @@ export const useTDStore = create<TDStore>((set, get) => ({
     const type = item.id;
     const base = getPlantRuntimeConfig(type, state.labOverrides);
     if (!base) return;
-    if (!state.availablePlants.includes(type)) return;
+    if (!state.availablePlants.includes(type) || isPlantAtPlacementLimit(state, type)) return;
+    const cooldown = getRestrictions(state)?.plantCooldownSec;
+    if (cooldown != null && (state.plantCooldowns[type] ?? 0) > state.gameTime) return;
+    const plantCooldowns = cooldown != null && cooldown > 0 ? { ...state.plantCooldowns, [type]: state.gameTime + cooldown } : state.plantCooldowns;
     if (base.overlayType === 'pumpkinHead') {
       const target = state.towers.find(tower => getDistance(tower.pos.x, tower.pos.y, pos.x, pos.y) <= 0.75);
       if (!target || isTowerProtected(target, state.plantCovers)) return;
@@ -1265,6 +1279,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       set({
         plantCovers: [...state.plantCovers, cover],
         conveyorQueue: state.conveyorQueue.filter((_, index) => index !== queueIndex),
+        plantCooldowns,
       });
       return;
     }
@@ -1280,6 +1295,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       towers: [...state.towers, tower],
       windWalls: windWall ? [...state.windWalls, windWall] : state.windWalls,
       conveyorQueue: state.conveyorQueue.filter((_, index) => index !== queueIndex),
+      plantCooldowns,
     });
   },
 
@@ -1304,7 +1320,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       const targetTower = towers[targetIndex];
 
       if (targetTower.element) {
-        const maxLevel = getAtRestrictions(state.atModeConfig)?.maxLevel;
+        const maxLevel = getRestrictions(state)?.maxLevel;
         if (targetTower.element.type !== elementType || (maxLevel != null && targetTower.element.level >= maxLevel)) return;
         targetTower.element = {
           ...targetTower.element,
@@ -1372,10 +1388,11 @@ export const useTDStore = create<TDStore>((set, get) => ({
       const targetTower = towers[targetIndex];
 
       if (targetTower.element) {
-        if (targetTower.element.type !== elementType) return;
+        const maxLevel = getRestrictions(state)?.maxLevel;
+        if (targetTower.element.type !== elementType || (maxLevel != null && targetTower.element.level >= maxLevel)) return;
         targetTower.element = {
           ...targetTower.element,
-          level: Math.max(targetTower.element.level + 1, elementLevel),
+          level: Math.min(getRestrictions(state)?.maxLevel ?? Infinity, Math.max(targetTower.element.level + 1, elementLevel)),
         };
       } else {
         targetTower.element = {
@@ -1484,6 +1501,8 @@ export const useTDStore = create<TDStore>((set, get) => ({
     if (state.mode === 'endless') dt = Math.min(0.1, Math.max(0, dt));
 
     const prevGameTime = state.gameTime;
+    const damageWeekKey = getTaskWeekKey();
+    const plantDamage = state.damageWeekKey === damageWeekKey ? { ...state.plantDamage } : {};
     let gameTime = prevGameTime + dt;
     let enemies = [...state.enemies];
     let towers = state.towers.map(tower => ({ ...tower }));
@@ -1623,7 +1642,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
           if (!affected || enemy.hp <= 0) return enemy;
 
           const nextEnemy: Enemy = { ...enemy };
-          const inflicted = applyDamageWithArmor(nextEnemy, stats.damage, gameTime);
+          const inflicted = applyDamageWithArmor(nextEnemy, stats.damage, gameTime, { sourcePlant: tower.type, damageTotals: plantDamage });
           if (effect.type === 'radiusFrostBlast') {
             applyFreeze(nextEnemy, gameTime + effect.freezeDuration);
             applySlow(nextEnemy, effect.slowPct, gameTime + effect.slowDuration);
@@ -2063,7 +2082,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
         if (burnEnd > burnStart) {
           const burnDuration = burnEnd - burnStart;
           const dmg = e.burnDamagePerSec * burnDuration;
-          applyDamageWithArmor(e, dmg, burnEnd);
+          applyDamageWithArmor(e, dmg, burnEnd, { sourcePlant: e.burnSourcePlant, damageTotals: plantDamage });
           if (e.hp <= 0 && !e.rewardGiven) {
             e.rewardGiven = true;
             gold += rewardForEnemy(e, killRewardOverride);
@@ -2071,6 +2090,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
         }
         if (gameTime >= e.burnUntil) {
           e.burnDamagePerSec = undefined;
+          e.burnSourcePlant = undefined;
           e.burnUntil = undefined;
           e.burnAccumulator = undefined;
         }
@@ -2089,7 +2109,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
 
     const dealDamage = (enemy: Enemy, amount: number, color?: string, sourcePlant?: PlantType) => {
       if (amount <= 0 || enemy.hp <= 0) return 0;
-      const inflicted = applyDamageWithArmor(enemy, amount, gameTime, { sourcePlant });
+      const inflicted = applyDamageWithArmor(enemy, amount, gameTime, { sourcePlant, damageTotals: plantDamage });
       if (color) addDamagePopup(enemy.pos, inflicted, color);
       if (enemy.hp <= 0 && !enemy.rewardGiven) {
         enemy.rewardGiven = true;
@@ -2209,11 +2229,13 @@ export const useTDStore = create<TDStore>((set, get) => ({
         if ((enemy.specialTimer ?? gameTime + TANK_CLEAR_INTERVAL) <= gameTime) {
           if (towers.length > 0) {
             const target = towers[Math.floor(Math.random() * towers.length)];
-            towers = towers.filter(tower => (
-              isTowerProtected(tower, plantCovers)
-              || Math.abs(tower.pos.x - target.pos.x) > 1
-              || Math.abs(tower.pos.y - target.pos.y) > 1
-            ));
+            const affectedTowerIds = new Set(towers.filter(tower => (
+              Math.abs(tower.pos.x - target.pos.x) <= 1
+              && Math.abs(tower.pos.y - target.pos.y) <= 1
+            )).map(tower => tower.id));
+            const coveredIds = new Set(plantCovers.map(cover => cover.towerId));
+            towers = towers.filter(tower => !affectedTowerIds.has(tower.id) || coveredIds.has(tower.id));
+            plantCovers = plantCovers.filter(cover => !affectedTowerIds.has(cover.towerId));
             towersModified = true;
           }
           enemy.specialTimer = gameTime + TANK_CLEAR_INTERVAL;
@@ -2396,6 +2418,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
         const pct = Math.max(channelAttack.initialDamagePct, tw.channelDamagePct ?? channelAttack.initialDamagePct);
         const damage = tw.damage * Math.min(1, pct);
         const inflicted = applyDamageWithArmor(target, damage, gameTime, {
+          damageTotals: plantDamage,
           sourcePlant: tw.type, projectileDamage: true, armorPenetrationThreshold: tw.armorPenetrationThreshold,
           unarmoredMultiplier: tw.element ? ELEMENT_PLANT_CONFIG[tw.element.type].unarmoredDamageMultiplier : undefined,
         });
@@ -2510,6 +2533,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       }
       if (projectile.burnDamagePerSec && projectile.burnDuration) {
         enemy.burnDamagePerSec = projectile.burnDamagePerSec;
+        enemy.burnSourcePlant = projectile.from;
         enemy.burnUntil = impactTime + projectile.burnDuration;
       }
       if (directHit && projectile.elementType === 'electric') {
@@ -2517,6 +2541,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       }
       const armorBeforeHit = Math.max(0, enemy.armorHp ?? 0);
       const inflicted = applyDamageWithArmor(enemy, damageAmount, impactTime, {
+        damageTotals: plantDamage,
         sourcePlant: projectile.from,
         armorMultiplier: projectile.armorDamageMultiplier,
         healthMultiplier: projectile.healthDamageMultiplier,
@@ -2708,7 +2733,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
       if (dps <= 0) return;
       enemies.forEach(enemy => {
         if (canPlantAffectEnemy(enemy, tw.type) && getDistance(enemy.pos.x, enemy.pos.y, tw.pos.x, tw.pos.y) <= tw.range) {
-          applyDamageWithArmor(enemy, dps * dt, gameTime, { sourcePlant: tw.type });
+          applyDamageWithArmor(enemy, dps * dt, gameTime, { sourcePlant: tw.type, damageTotals: plantDamage });
           if (enemy.hp <= 0 && !enemy.rewardGiven) {
             enemy.rewardGiven = true;
             gold += rewardForEnemy(enemy, killRewardOverride);
@@ -2794,7 +2819,7 @@ export const useTDStore = create<TDStore>((set, get) => ({
     });
 
     set({
-      running: lives > 0 && !(getAtRestrictions(atModeConfig)?.minEndSun != null
+      running: lives > 0 && !(getRestrictions(state)?.minEndSun != null
         && hasFinishedWaves({ mode, lives, isWaveActive, waveIndex, waves })),
       gameTime,
       enemies,
@@ -2820,6 +2845,8 @@ export const useTDStore = create<TDStore>((set, get) => ({
       gold,
       lives,
       combo,
+      plantDamage,
+      damageWeekKey,
       isWaveActive,
       waveIndex,
       spawnCursor,

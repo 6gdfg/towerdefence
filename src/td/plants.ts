@@ -266,7 +266,7 @@ export const BASE_PLANTS_CONFIG: Record<PlantType, BasePlantConfig> = {
     overlayType: 'pumpkinHead',
     upgradeable: false,
     elementAllowed: false,
-    description: '只能覆盖在已有植物上，使被覆盖植物免疫所有怪物对植物施加的影响。南瓜头是独立护罩，没有等级。',
+      description: '只能覆盖在已有植物上，护罩存在时免疫怪物对植物施加的影响。坦克或玩偶匣怪清除植物时，南瓜头抵挡一次后消失，植物保留。独立护罩，没有等级。',
   },
   machineGun: {
     id: 'machineGun',

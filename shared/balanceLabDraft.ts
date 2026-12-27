@@ -1,4 +1,4 @@
-import type { AtModeConfig, SpecialEnemyConfig, WaveDef } from '../src/td/types.js';
+import type { AtModeConfig, AtRestrictions, SpecialEnemyConfig, WaveDef } from '../src/td/types.js';
 
 export type BalanceLabLevelDraft = {
   sourceLevelId: string;
@@ -15,6 +15,7 @@ export type BalanceLabLevelDraft = {
   firstWaveDelaySec: number;
   waves: WaveDef[];
   atModeConfig?: AtModeConfig;
+  restrictions?: AtRestrictions;
   specialEnemyConfig?: SpecialEnemyConfig;
   unlockRewards?: string[];
 };

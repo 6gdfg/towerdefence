@@ -102,3 +102,18 @@ test('voluntary exits only abandon the run and never queue a reward claim', asyn
   assert.deepEqual(await abandonEndlessModeRun('run'), { ok: true });
   assert.equal(localStorage.getItem('td_endless_pending:test-id'), null);
 });
+
+test('endless settlement retry preserves the same damage report before starting another run', async context => {
+  const report = { plantDamage: { bottleGrass: 500 }, damageWeekKey: '2026-12-21', gameTime: 30 };
+  const calls: Record<string, unknown>[] = [];
+  context.mock.method(globalThis, 'fetch', async (_url: unknown, options: RequestInit) => {
+    const body = JSON.parse(String(options.body)); calls.push(body);
+    if (calls.length === 1) throw new Error('offline');
+    return jsonResponse(body.action === 'claimEndlessReward' ? { ok: true, wavesCleared: 1, rewardCoins: 100, chestTypes: [] }
+      : { ok: true, runId: 'new-run' });
+  });
+  await assert.rejects(claimEndlessModeReward('run', 1, false, report), /offline/);
+  await startEndlessModeRun();
+  assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(calls[1].damageReport, report);
+});

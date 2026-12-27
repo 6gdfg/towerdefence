@@ -6,7 +6,7 @@ import { clearCloudProgressCache, getAtClearSync, getMaxStarSync, hydrateCloudPr
 import LevelSelectPage from '../src/td/LevelSelectPage';
 import { hasLevelDifficultyDraft, LEVELS } from '../src/td/levels';
 import { getChapterForLevelIndex } from '../src/td/chapters';
-import { isAtDifficultyUnlocked } from '../src/td/levelUnlockLogic';
+import { getCoreDifficultyUnlockStar, isAtDifficultyUnlocked } from '../src/td/levelUnlockLogic';
 import type { CloudProgress } from '../src/td/appTypes';
 
 let token = 'test-player';
@@ -39,6 +39,17 @@ test('existing AT clear flags hydrate separately from core stars and never leak 
 test('IN full-health clears unlock AT but do not mark it cleared', () => {
   hydrateCloudProgressCache(payload({ stars: { L1: 3 }, fullHealthClears: { L1: true } }));
   assert.equal(getAtClearSync('L1'), false);
+});
+
+test('playtest unlocks configured difficulties in every environment without changing account progress', () => {
+  clearCloudProgressCache();
+  const index = LEVELS.findIndex((level, index) => index > 0 && hasLevelDifficultyDraft(level, 'AT'));
+  assert.ok(index > 0);
+  assert.equal(getCoreDifficultyUnlockStar(LEVELS, index, true), 3);
+  assert.equal(isAtDifficultyUnlocked(LEVELS, index, true), true);
+  assert.equal(getCoreDifficultyUnlockStar(LEVELS, index, false), 0);
+  assert.equal(isAtDifficultyUnlocked(LEVELS, index, false), false);
+  assert.equal(getAtClearSync(LEVELS[index].id), false);
 });
 
 test('a successful AT completion updates the in-memory clear flag immediately', async context => {
